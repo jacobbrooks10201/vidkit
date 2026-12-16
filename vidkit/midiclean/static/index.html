@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clean MIDI</title>
+<style>
+  :root { --bg: #0c0c0d; --panel: #141416; --panel2: #1b1b1e; --line: #2a2a2e; --text: #e6e4de; --dim: #8d8b86;
+          --accent: #c9b27c; --ok: #8fb59a; --warn: #e0a050; --err: #d4574e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #2b2b30; border-color: #4a4a50; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  .muted { color: var(--dim); }
+  main { padding: 14px 16px; max-width: 1100px; }
+  .steps { display: flex; gap: 18px; font-size: 13px; color: var(--dim); margin: 0 0 14px; flex-wrap: wrap; }
+  .steps b { color: var(--accent); font-weight: 600; }
+  .take { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .take .top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .take .name { font-weight: 600; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--line); color: var(--dim); }
+  .badge.on { color: var(--ok); border-color: #4c6a55; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  pre { background: #0f0f11; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 11px; max-height: 180px; overflow: auto; white-space: pre-wrap; margin: 8px 0 0; color: var(--dim); }
+  .empty { color: var(--dim); padding: 30px 0; }
+  code { font-size: 12px; }
+</style>
+</head>
+<body>
+<header><h1>Clean MIDI</h1><span id="proj" class="muted"></span></header>
+<main>
+  <div class="steps">
+    <span><b>1</b> record a take (Record MIDI tab)</span>
+    <span><b>2</b> analyze it, or let Claude clean it (reviews the music, writes the plan)</span>
+    <span><b>3</b> review in the editor; export MIDI and a WAV</span>
+    <span><b>4</b> the WAV shows up in Edit &amp; Mix</span>
+  </div>
+  <div id="list"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const DIR = new URLSearchParams(location.search).get('dir') || '';
+const api = async (path, extra = {}, post = false) => {
+  const r = await fetch(`api/${path}?${new URLSearchParams({ dir: DIR, ...extra })}`, post ? { method: 'POST', body: '{}' } : undefined);
+  return r.json();
+};
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const fmt = s => s == null ? '' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+let polling = false;
+
+async function load() {
+  if (!DIR) { $('#list').innerHTML = '<div class="empty">Choose a project at the top of the page.</div>'; return; }
+  $('#proj').textContent = DIR.split('/').pop();
+  const takes = await api('takes');
+  if (takes.error) { $('#list').innerHTML = `<div class="empty">${esc(takes.error)}</div>`; return; }
+  $('#list').innerHTML = takes.map(t => {
+    const j = t.job || {}, run = j.running;
+    const b = (on, txt) => `<span class="badge ${on ? 'on' : ''}">${txt}</span>`;
+    return `<div class="take" data-name="${esc(t.name)}">
+      <div class="top"><span class="name">${esc(t.name)}</span>
+        <span class="muted">${t.recorded ? esc(t.recorded.replace('T', ' ')) : ''}${t.duration ? ' · ' + fmt(t.duration) : ''}${t.notes ? ' · ' + t.notes + ' notes' : ''}</span></div>
+      <div class="badges">${b(t.raw, t.raw ? 'raw take' : 'no raw take')}${b(t.aligned, t.aligned ? 'aligned to video' : 'not video-aligned')}
+        ${b(t.analyzed, 'analyzed')}${b(t.planned_by_ai, 'plan reviewed')}${b(t.reviewed, 'you reviewed')}${b(t.clean_mid, 'clean MIDI')}${b(t.wavs.length, t.wavs.length ? t.wavs.length + ' WAV' : 'no WAV')}</div>
+      <div class="actions">
+        <button data-act="analyze" ${run || !t.raw ? 'disabled' : ''} title="Automatic analysis and proposals, no AI review">${t.analyzed ? 'Re-analyze' : 'Analyze'}</button>
+        <button data-act="claude" ${run || !t.raw ? 'disabled' : ''} title="Claude Code (headless) runs the clean-midi skill: listens through the evidence, decides sections and edits, doubts itself">Clean with Claude</button>
+        <button data-act="open" class="primary" ${t.proposals ? '' : 'disabled'}>Open editor</button>
+        ${run ? `<span class="muted">${j.kind === 'claude' ? 'Claude is working…' : 'analyzing…'}</span>` :
+          j.exit_code ? `<span style="color:var(--err)">last ${j.kind} failed (exit ${j.exit_code})</span>` :
+          j.kind ? `<span class="muted">last ${j.kind} finished</span>` : ''}
+      </div>
+      ${(run || j.exit_code) && j.log ? `<pre>${esc(j.log.split('\n').slice(-30).join('\n'))}</pre>` : ''}
+    </div>`;
+  }).join('') || '<div class="empty">No takes yet. Record one in the Record MIDI tab; it lands in <code>midi/raw/</code>.</div>';
+  document.querySelectorAll('.take button').forEach(btn => btn.addEventListener('click', async () => {
+    const name = btn.closest('.take').dataset.name, act = btn.dataset.act;
+    if (act === 'open') { location.href = `editor/?${new URLSearchParams({ dir: DIR, name })}`; return; }
+    const r = await api(act, { take: name }, true);
+    if (!r.ok) alert(r.message || r.error);
+    load();
+  }));
+  const busy = takes.some(t => t.job && t.job.running);
+  if (busy && !polling) { polling = true; setTimeout(() => { polling = false; load(); }, 2000); }
+}
+load();
+</script>
+</body>
+</html>

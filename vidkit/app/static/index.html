@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vidkit</title>
+<style>
+  :root { --bg: #0c0c0d; --panel: #141416; --line: #2a2a2e; --text: #e6e4de; --dim: #8d8b86; --accent: #c9b27c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  nav { display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  nav .brand { font-weight: 600; margin-right: 10px; letter-spacing: .02em; }
+  select { font: inherit; color: var(--text); background: #1b1b1e; border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; margin-right: 14px; }
+  .tab { border: 1px solid transparent; background: none; color: var(--dim); font: inherit; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--text); border-color: var(--line); background: #1f1f23; }
+  .tab .n { font-size: 11px; color: var(--accent); margin-right: 5px; }
+  .grow { flex: 1; }
+  .hint { font-size: 12px; color: var(--dim); }
+  iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
+</style>
+</head>
+<body>
+<nav>
+  <span class="brand">vidkit</span>
+  <select id="proj" title="Project (~/essays/projects/…)"></select>
+  <button class="tab" data-tab="voice"><span class="n">1</span>Voice</button>
+  <button class="tab" data-tab="record"><span class="n">2</span>Record MIDI</button>
+  <button class="tab" data-tab="clean"><span class="n">3</span>Clean MIDI</button>
+  <button class="tab" data-tab="edit"><span class="n">4</span>Edit &amp; Mix</button>
+  <span class="grow"></span>
+  <span class="hint">each tab opens fresh with the chosen project</span>
+</nav>
+<iframe id="frame" allow="microphone; autoplay"></iframe>
+<script>
+// The shell keeps no state of its own: the URL (#project/tab) says what's open.
+const $ = s => document.querySelector(s);
+let projects = [];
+function state() {
+  const [p, t] = decodeURIComponent(location.hash.slice(1)).split('/');
+  return { p: projects.find(x => x.name === p) ? p : (projects[0] || {}).name, t: ['voice', 'record', 'clean', 'edit'].includes(t) ? t : 'voice' };
+}
+function show() {
+  const { p, t } = state();
+  $('#proj').value = p || '';
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  const pr = projects.find(x => x.name === p);
+  $('#frame').src = pr ? `${t}/?${new URLSearchParams({ dir: pr.dir })}` : 'about:blank';
+  document.title = `${p || 'vidkit'} · ${$(`.tab[data-tab="${t}"]`).textContent.slice(1)}`;
+}
+const go = (p, t) => { location.hash = `${encodeURIComponent(p)}/${t}`; };
+window.addEventListener('hashchange', show);
+$('#proj').addEventListener('change', e => go(e.target.value, state().t));
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => go(state().p, b.dataset.tab)));
+(async () => {
+  projects = await (await fetch('api/projects')).json();
+  $('#proj').innerHTML = projects.map(p => `<option value="${p.name}">${p.name}</option>`).join('') || '<option>no projects in ~/essays/projects</option>';
+  show();
+})();
+</script>
+</body>
+</html>

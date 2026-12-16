@@ -1,0 +1,8 @@
+pycairo>=1.20
+numpy>=1.24
+scipy>=1.10          # the MIDI cleaner's pipeline
+# Optional, used by some videos (hex draws chess pieces from SVG):
+# PyGObject with librsvg (gi.repository.Rsvg). Usually a system package, e.g.
+#   Arch: python-gobject librsvg   Debian/Ubuntu: python3-gi gir1.2-rsvg-2.0
+# System tools: ffmpeg/ffprobe (everything), aseqdump from alsa-utils (Record MIDI),
+# the claude CLI (Clean MIDI's "Clean with Claude" / "Ask Claude"; optional).

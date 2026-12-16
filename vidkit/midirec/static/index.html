@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIDI Recorder</title>
+<style>
+  :root { --bg: #0c0c0d; --panel: #141416; --panel2: #1b1b1e; --line: #2a2a2e; --text: #e6e4de; --dim: #8d8b86;
+          --rec: #d4574e; --ok: #6fbf86; --warn: #d9a75a; --key: #e9e6dd; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; } button:disabled { opacity: .45; cursor: default; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 600; }
+  .grow { flex: 1; }
+  .muted { color: var(--dim); }
+  #light { width: 14px; height: 14px; border-radius: 50%; background: #444; box-shadow: 0 0 0 2px #0006 inset; transition: background .08s; }
+  #light.ok { background: #2e5a3b; } #light.hit { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  #light.bad { background: var(--rec); box-shadow: 0 0 10px var(--rec); }
+  main { max-width: 1280px; margin: 0 auto; padding: 14px 16px 40px; }
+  video { width: 100%; aspect-ratio: 16/9; background: #000; border: 1px solid var(--line); border-radius: 8px; display: block; }
+  #bar { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+  #recBtn { background: #3a1d1b; border-color: #6a2e29; font-weight: 600; }
+  #recBtn.on { background: var(--rec); border-color: var(--rec); color: #fff; }
+  #clock { font-variant-numeric: tabular-nums; font-size: 16px; }
+  #banner { display: none; margin: 8px 0; padding: 10px 14px; border-radius: 8px; font-weight: 600; }
+  #banner.rec { display: block; background: #2a1514; border: 1px solid #6a2e29; color: #f3c4bf; }
+  #banner.alert { display: block; background: var(--rec); color: #fff; }
+  #kbd { position: relative; height: 54px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin-top: 6px; }
+  .k { position: absolute; top: 0; bottom: 0; border-right: 1px solid #0007; background: #2b2b2f; }
+  .k.b { background: #111; height: 60%; z-index: 2; border: 1px solid #000; }
+  .k.on { background: var(--ok) !important; }
+  #meters { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 13px; margin-top: 8px; }
+  #sus { width: 90px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  #sus > div { height: 100%; width: 0; background: var(--warn); }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { color: var(--dim); font-weight: 500; }
+  label.inl { display: flex; align-items: center; gap: 6px; }
+  #lat { width: 70px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Record MIDI</h1>
+  <select id="video" title="Render to play"></select>
+  <span class="grow"></span>
+  <span id="light" title="Keyboard connection"></span>
+  <select id="device" title="MIDI input"></select>
+  <button id="refresh" title="Rescan MIDI devices">↻</button>
+  <label class="inl muted" title="Shift notes earlier by this much, to compensate for display/audio delay. 0 is right for most setups.">latency <input id="lat" type="number" step="1" value="0"> ms</label>
+</header>
+<main>
+  <video id="v" preload="auto" playsinline></video>
+  <div id="banner"></div>
+  <div id="bar">
+    <button id="recBtn" disabled>● Record from 0:00</button>
+    <button id="playBtn">▶ Play (no recording)</button>
+    <span id="clock">0:00.0 / 0:00.0</span>
+    <span class="grow"></span>
+    <span class="muted" id="hint">Pick your keyboard, play a few notes to check the light, then Record.</span>
+  </div>
+  <div id="kbd"></div>
+  <div id="meters">
+    <span id="conn" class="muted">no device</span>
+    <span>last note: <b id="ago">–</b></span>
+    <span>sustain <span id="sus"><div></div></span></span>
+    <span>events this take: <b id="evc">–</b></span>
+  </div>
+  <table><thead><tr><th>Take</th><th>Complete</th><th>Notes</th><th>First note</th><th>Length</th><th>Alignment</th><th>File</th></tr></thead><tbody id="takes"></tbody></table>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const q = o => new URLSearchParams(o).toString();
+const api = async (u, body) => {
+  const r = await fetch(u, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) });
+  const j = await r.json(); if (j && j.error) throw new Error(j.error); return j;
+};
+const fmt = s => { const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
+const V = $('#v');
+
+// ---------------------------------------------------------------- keyboard display (A0..C8)
+const keys = {};
+(function build() {
+  const K = $('#kbd'); const whites = []; const isBlack = n => [1, 3, 6, 8, 10].includes(n % 12);
+  for (let n = 21; n <= 108; n++) if (!isBlack(n)) whites.push(n);
+  const w = 100 / whites.length;
+  whites.forEach((n, i) => { const d = document.createElement('div'); d.className = 'k'; d.style.left = (i * w) + '%'; d.style.width = w + '%'; K.appendChild(d); keys[n] = d; });
+  for (let n = 21; n <= 108; n++) if (isBlack(n)) {
+    const i = whites.indexOf(n - 1); const d = document.createElement('div'); d.className = 'k b';
+    d.style.left = ((i + 1) * w - w * 0.3) + '%'; d.style.width = (w * 0.6) + '%'; K.appendChild(d); keys[n] = d;
+  }
+})();
+
+// ---------------------------------------------------------------- videos and devices
+async function loadVideos() {
+  const dir = new URLSearchParams(location.search).get('dir') || '';
+  const vs = await api(`api/videos?${q({ dir })}`); const sel = $('#video');
+  sel.innerHTML = vs.map(v => `<option value="${v.path}">${v.file}</option>`).join('') || '<option value="">no renders yet: render the project first</option>';
+  const pick = vs.find(v => v.file === 'final_mix.mp4') || vs[0]; if (pick) sel.value = pick.path;
+  setVideo();
+}
+function setVideo() {
+  const p = $('#video').value; if (!p) return;
+  V.src = `video?${q({ video: p })}`; loadTakes();
+}
+$('#video').addEventListener('change', setVideo);
+async function loadDevices() {
+  const d = await api('api/devices'); const sel = $('#device'), keep = d.selected || localStorage.getItem('midirec.port');
+  const real = d.ports.filter(p => !p.virtual);
+  sel.innerHTML = '<option value="">— choose MIDI input —</option>' +
+    d.ports.map(p => `<option value="${p.port}">${p.port}  ${p.client}${p.virtual ? ' (virtual)' : ''}</option>`).join('');
+  const pick = (keep && d.ports.some(p => p.port === keep)) ? keep : (real.length === 1 ? real[0].port : '');
+  sel.value = pick; if (pick !== d.selected) await api('api/device', { port: pick || null });
+}
+$('#device').addEventListener('change', async () => { localStorage.setItem('midirec.port', $('#device').value); await api('api/device', { port: $('#device').value || null }); });
+$('#refresh').addEventListener('click', loadDevices);
+
+// ---------------------------------------------------------------- live status (connection light, keys, pedal)
+let since = 0, S = {};
+async function poll() {
+  try {
+    S = await api(`api/status?${q({ since })}`);
+    since = S.seq;
+    const L = $('#light'); L.className = '';
+    if (!S.port) { $('#conn').textContent = 'no device'; }
+    else if (!S.connected) { L.classList.add('bad'); $('#conn').textContent = `${S.port}: not connected`; }
+    else { L.classList.add(S.last_any_ago != null && S.last_any_ago < 0.15 ? 'hit' : 'ok'); $('#conn').textContent = `${S.port}: connected`; }
+    for (const n in keys) keys[n].classList.toggle('on', S.held.includes(+n));
+    $('#sus > div').style.width = (S.sustain / 127 * 100) + '%';
+    $('#ago').textContent = S.last_event_ago == null ? '–' : S.last_event_ago < 1 ? 'now' : S.last_event_ago < 60 ? `${S.last_event_ago.toFixed(0)} s ago` : `${(S.last_event_ago / 60).toFixed(0)} min ago`;
+    $('#evc').textContent = S.recording ? S.rec_events : '–';
+    $('#recBtn').disabled = !(S.connected && $('#video').value) && !rec.on;
+    if (rec.on) {
+      const b = $('#banner');
+      if (!S.connected) { b.className = 'alert'; b.textContent = '⚠ Keyboard disconnected. Notes are not being recorded. Check the cable; it reconnects automatically.'; }
+      else { b.className = 'rec'; b.textContent = `● Recording · ${S.rec_events} events${S.dropouts ? ` · ${S.dropouts} dropout(s) so far` : ''}`; }
+    }
+  } catch (e) { $('#light').className = 'bad'; $('#conn').textContent = 'recorder not responding'; }
+  setTimeout(poll, 120);
+}
+
+// ---------------------------------------------------------------- clock sync (browser performance clock -> server monotonic)
+async function syncClock(n = 12) {
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const t0 = performance.now(); const r = await api('api/clock'); const t1 = performance.now();
+    const rtt = t1 - t0, off = r.t - (t0 + t1) / 2000;
+    if (!best || rtt < best.rtt) best = { rtt, off };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- recording
+const rec = { on: false, off: 0, frames: [], timer: null, cb: null };
+async function startRecording() {
+  if (!$('#video').value) return;
+  $('#recBtn').disabled = true;
+  try {
+    V.pause(); V.currentTime = 0;
+    await new Promise(r => V.readyState >= 2 && V.currentTime === 0 ? r() : V.addEventListener('seeked', r, { once: true }));
+    rec.off = (await syncClock()).off;
+    await api('api/record/start', { video: $('#video').value, duration: V.duration });
+    rec.on = true; rec.frames = [];
+    $('#recBtn').classList.add('on'); $('#recBtn').textContent = '■ Stop'; $('#recBtn').disabled = false;
+    $('#playBtn').disabled = true; $('#video').disabled = $('#device').disabled = true;
+    // every presented frame: (media time, when it was shown, in server seconds)
+    const onFrame = (now, meta) => {
+      if (!rec.on) return;
+      rec.frames.push([meta.mediaTime, (meta.expectedDisplayTime || now) / 1000 + rec.off]);
+      rec.cb = V.requestVideoFrameCallback(onFrame);
+    };
+    if ('requestVideoFrameCallback' in V) rec.cb = V.requestVideoFrameCallback(onFrame);
+    else { const raf = () => { if (!rec.on) return; if (!V.paused) rec.frames.push([V.currentTime, performance.now() / 1000 + rec.off]); requestAnimationFrame(raf); }; requestAnimationFrame(raf); }
+    rec.timer = setInterval(async () => {
+      const f = rec.frames.splice(0); if (f.length) api('api/record/frames', { frames: f }).catch(() => {});
+      rec.off = (await syncClock(4)).off;      // keep the clock mapping fresh
+    }, 2000);
+    await V.play();
+  } catch (e) { alert('Could not start: ' + e.message); stopRecording(false, true); }
+}
+async function stopRecording(complete, discard = false) {
+  if (!rec.on && !discard) return;
+  rec.on = false; clearInterval(rec.timer); V.pause();
+  $('#recBtn').classList.remove('on'); $('#recBtn').textContent = '● Record from 0:00';
+  $('#playBtn').disabled = false; $('#video').disabled = $('#device').disabled = false;
+  const b = $('#banner');
+  try {
+    const r = await api('api/record/stop', { frames: rec.frames.splice(0), complete, discard, latency_ms: +$('#lat').value || 0 });
+    if (r.discarded) { b.className = ''; return; }
+    b.className = 'rec';
+    b.textContent = `Saved ${r.midi}: ${r.notes} notes${complete ? ', full length' : `, stopped at ${fmt(V.currentTime)}`} · aligned to ±${r.alignment.rms_ms} ms` +
+      (r.disconnections.length ? ` · ⚠ ${r.disconnections.length} disconnection(s)` : '');
+    loadTakes();
+  } catch (e) { b.className = 'alert'; b.textContent = 'Take not saved: ' + e.message; }
+}
+$('#recBtn').addEventListener('click', () => {
+  if (!rec.on) return startRecording();
+  if (confirm('Stop recording now? The take is saved, marked incomplete.')) stopRecording(false);
+});
+V.addEventListener('ended', () => { if (rec.on) stopRecording(true); });
+V.addEventListener('pause', () => { if (rec.on && !V.ended) { V.play(); } });   // no pausing mid-take
+$('#playBtn').addEventListener('click', () => { if (V.paused) { V.play(); $('#playBtn').textContent = '❚❚ Pause'; } else { V.pause(); $('#playBtn').textContent = '▶ Play (no recording)'; } });
+V.addEventListener('timeupdate', () => { $('#clock').textContent = `${fmt(V.currentTime)} / ${fmt(V.duration || 0)}`; });
+window.addEventListener('beforeunload', e => { if (rec.on) { e.preventDefault(); e.returnValue = ''; } });
+
+async function loadTakes() {
+  const p = $('#video').value; if (!p) return;
+  const t = await api(`api/takes?${q({ video: p })}`);
+  $('#takes').innerHTML = t.map(x => `<tr><td>${x.recorded_at.replace('T', ' ')}</td><td>${x.complete ? '✓' : 'stopped early'}</td><td>${x.notes}</td>
+    <td>${x.first_note == null ? '–' : fmt(x.first_note)}</td><td>${fmt(x.last_event || 0)} / ${fmt(x.video_duration)}</td>
+    <td>±${x.alignment.rms_ms} ms${x.disconnections.length ? ' · ⚠ dropouts' : ''}</td><td class="muted">midi/raw/${x.midi}</td></tr>`).join('') ||
+    '<tr><td colspan="7" class="muted">No takes yet for this video.</td></tr>';
+}
+
+loadVideos(); loadDevices(); poll();
+</script>
+</body>
+</html>

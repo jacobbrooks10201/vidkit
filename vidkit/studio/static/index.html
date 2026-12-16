@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voiceover Studio</title>
+<style>
+  :root {
+    --bg: #0c0c0d; --panel: #141416; --panel2: #1b1b1e; --line: #2a2a2e; --text: #e6e4de;
+    --dim: #8d8b86; --accent: #c9b27c; --rec: #d4574e; --ok: #8fb59a; --warn: #d9a75a; --blue: #7f9bb8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 Inter, system-ui, -apple-system, Segoe UI, sans-serif; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover { border-color: #444; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #2b2b30; border-color: #4a4a50; }
+  button.rec { background: #3a1d1b; border-color: #6a2e29; }
+  button.rec.on { background: var(--rec); border-color: var(--rec); color: #fff; }
+  select, input[type=text] { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+  .muted { color: var(--dim); }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px; background: #0f0f10ee; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0 8px 0 0; letter-spacing: .02em; }
+  header .grow { flex: 1; }
+  #renderbar { display: flex; align-items: center; gap: 8px; }
+  #progress { width: 160px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; display: none; }
+  #progress > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  main { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(480px, 1.15fr); gap: 0; height: calc(100% - 53px); }
+  #list { overflow-y: auto; padding: 12px 16px 80px; border-right: 1px solid var(--line); }
+  #side { overflow-y: auto; padding: 14px 18px 40px; }
+  .section { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--accent); }
+  .shot { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; cursor: pointer; }
+  .shot.sel { border-color: #5a5348; box-shadow: 0 0 0 1px #5a5348 inset; }
+  .shot.playing { border-color: var(--blue); }
+  .shot .top { display: flex; align-items: baseline; gap: 10px; }
+  .sid { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cue { color: var(--dim); font-size: 12px; margin-top: 3px; }
+  .txt { margin-top: 6px; font-size: 13px; color: #cfccc4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .shot.sel .txt { -webkit-line-clamp: unset; }
+  .times { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .delta { margin-left: 6px; padding: 1px 6px; border-radius: 9px; font-size: 11px; }
+  .delta.same { background: #1f2a22; color: var(--ok); }
+  .delta.diff { background: #2e2615; color: var(--warn); }
+  .delta.none { background: #222; color: var(--dim); }
+  .controls { display: none; margin-top: 10px; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .shot.sel .controls { display: flex; }
+  .takes { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: 4px; }
+  .take { display: flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .take label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .take button { padding: 1px 8px; font-size: 12px; }
+  .gap { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .gap input { width: 160px; accent-color: var(--accent); }
+  video { width: 100%; background: #000; border: 1px solid var(--line); border-radius: 8px; display: block; aspect-ratio: 16/9; }
+  #transport { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+  #clock { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; margin-left: auto; }
+  #timeline { position: relative; height: 34px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; }
+  #timeline .seg { position: absolute; top: 0; bottom: 0; border-right: 1px solid #000; }
+  #timeline .seg.same { background: #2f5a3b; }
+  #timeline .seg.diff { background: #6b5124; }
+  #timeline .seg.none { background: #232326; }
+  #timeline .seg.sel { outline: 1px solid var(--accent); outline-offset: -1px; }
+  #timeline .seg span { position: absolute; left: 3px; top: 2px; font-size: 9px; color: #aaa; }
+  #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); pointer-events: none; }
+  #legend { font-size: 11px; color: var(--dim); margin: 6px 0 14px; }
+  #legend b { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  #prompter { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  #prompter .ptitle { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  #recrow { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  #meter { width: 140px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  #meter > div { height: 100%; width: 0; background: var(--ok); }
+  #rectime { font-variant-numeric: tabular-nums; min-width: 60px; }
+  .kbd { font-size: 11px; color: var(--dim); margin-top: 10px; }
+  .kbd kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11px ui-monospace, monospace; color: var(--text); }
+  #modal { position: fixed; inset: 0; background: #000a; display: none; align-items: center; justify-content: center; z-index: 20; }
+  #modal .box { width: min(640px, 92vw); max-height: 80vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  #modal .head { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  #modal .path { font: 12px ui-monospace, monospace; color: var(--dim); overflow-wrap: anywhere; flex: 1; }
+  #modal ul { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+  #modal li { padding: 7px 10px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+  #modal li:hover { background: var(--panel2); }
+  #modal li .tag { margin-left: auto; font-size: 11px; color: var(--accent); }
+  #modal .foot { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2a2a2e; border: 1px solid #444; padding: 8px 14px; border-radius: 8px; display: none; z-index: 30; }
+  #empty { padding: 60px 30px; text-align: center; color: var(--dim); }
+  .len { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; width: 100%; }
+  .len label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .len input[type=number] { width: 70px; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 5px; }
+  .len input[type=range] { width: 160px; accent-color: var(--accent); }
+  .warn { color: var(--warn); font-size: 12px; }
+  .badge { font-size: 10px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line); }
+  .badge.fresh { color: var(--ok); border-color: #2e4a36; }
+  .badge.stale { color: var(--warn); border-color: #4a3e22; }
+  #mpanel .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+  #mpanel .row > b { width: 110px; font-weight: 500; color: var(--dim); }
+  #mpanel { padding: 14px 18px; }
+  #mprog { width: 100%; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; display: none; margin-top: 8px; }
+  #mprog > div { height: 100%; width: 0; background: var(--ok); transition: width .3s; }
+  #pcueEdit { width: 100%; font: 12px/1.4 inherit; color: var(--dim); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 6px; margin: 0 0 8px -6px; }
+  #ptextEdit { width: 100%; min-height: 150px; max-height: 42vh; font: 22px/1.5 Inter, system-ui, sans-serif; color: #f0eee8; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; margin-left: -8px; resize: vertical; }
+  #pcueEdit:hover, #ptextEdit:hover { border-color: var(--line); }
+  #pcueEdit:focus, #ptextEdit:focus { outline: none; border-color: #5a5348; background: #101012; }
+  #saveState { font-size: 12px; margin-left: auto; }
+  #trimBox { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  #trimBox canvas { width: 100%; height: 90px; display: block; background: #0f0f11; border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; }
+  #trimRow { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #list { border-right: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Voice</h1>
+  <button id="openBtn" style="display:none">Open project…</button>
+  <span id="projName" class="muted">no project</span>
+  <span class="grow"></span>
+  <label class="muted" title="Set trim handles around the speech in each new take. Nothing is cut: drag the handles or reset to change."><input type="checkbox" id="trim" checked> auto-trim</label>
+  <label class="muted" title="After you stop a take, select the next shot"><input type="checkbox" id="advance"> auto-advance</label>
+  <select id="mic" title="Microphone"></select>
+  <button id="masterBtn" disabled title="Noise removal and leveling for all takes">Mastering…</button>
+  <span id="masterMsg" class="muted" style="font-size:12px"></span>
+  <div id="renderbar">
+    <div id="progress"><div></div></div>
+    <span id="renderMsg" class="muted"></span>
+    <button id="mixBtn" disabled title="Rebuild only the audio (after changing voice or clip levels). Fast; no video render.">Remix audio</button>
+    <button id="renderBtn" class="primary" disabled>Re-render to fit takes</button>
+    <a id="finalLink" class="muted" target="_blank" style="display:none">final mix ↗</a>
+  </div>
+</header>
+<main>
+  <section id="list"><div id="empty">Choose a project at the top of the page.</div></section>
+  <section id="side">
+    <video id="video" playsinline preload="auto"></video>
+    <div id="transport">
+      <button id="playBtn" disabled>▶ Play from selected</button>
+      <button id="stopBtn" disabled>■ Stop</button>
+      <span id="holdMsg" class="muted" style="font-size:12px"></span>
+      <span id="clock">0:00.0</span>
+    </div>
+    <div id="timeline"><div id="playhead"></div></div>
+    <div id="legend">
+      Each block is a shot at its planned length (take + gap):
+      <b style="background:#2f5a3b"></b>has a take, matches the render
+      <b style="background:#6b5124"></b>has a take, needs a re-render
+      <b style="background:#3a3a3e"></b>no take yet
+    </div>
+    <div id="prompter">
+      <div class="ptitle"><span class="sid" id="psid">—</span><span class="muted" id="psection"></span><span id="saveState" class="muted"></span></div>
+      <input id="pcueEdit" type="text" placeholder="visual cue" title="Visual cue: edit and press Enter or click away to save to SCRIPT.md" disabled>
+      <textarea id="ptextEdit" placeholder="Narration for this shot" title="Narration: edits save to SCRIPT.md when you click away, or with Ctrl/Cmd+S" disabled></textarea>
+      <div id="recrow">
+        <button id="recBtn" class="rec" disabled>● Record</button>
+        <span id="rectime" class="muted">0.0 s</span>
+        <div id="meter"><div></div></div>
+        <span id="recInfo" class="muted" style="font-size:12px"></span>
+      </div>
+      <div id="trimBox" style="display:none">
+        <canvas id="wave" width="1200" height="180"></canvas>
+        <div id="trimRow">
+          <span id="trimInfo"></span>
+          <button id="trimPlay">▶ play trimmed</button>
+          <button id="trimReset">Reset trim</button>
+          <span class="muted">Drag the handles to trim. Click the waveform to listen from that point.</span>
+        </div>
+      </div>
+      <div class="kbd"><kbd>R</kbd> record / stop &nbsp; <kbd>Space</kbd> play / stop preview &nbsp; <kbd>↑</kbd><kbd>↓</kbd> previous / next shot &nbsp; <kbd>P</kbd> play the active take &nbsp; <kbd>Ctrl/⌘ S</kbd> save script edits</div>
+    </div>
+  </section>
+</main>
+
+<div id="modal"><div class="box">
+  <div class="head"><button id="upBtn">↑</button><div class="path" id="mpath"></div></div>
+  <ul id="mlist"></ul>
+  <div class="foot"><span class="muted" id="mhint" style="margin-right:auto;font-size:12px"></span><button id="mcancel">Cancel</button><button id="mopen" class="primary" disabled>Open this folder</button></div>
+</div></div>
+<div id="mmodal" style="position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:20">
+  <div class="box" style="width:min(560px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:12px">
+    <div style="padding:12px 18px;border-bottom:1px solid var(--line);font-weight:600">Mastering (project-wide)</div>
+    <div id="mpanel">
+      <div class="muted" style="font-size:12px">Noise removal, then a rumble filter, voice EQ, de-esser and gentle compression, then each take is
+        brought to the loudness target. Raw takes are kept; mastered copies are sample-aligned, so trims and timing don't move.</div>
+      <div class="row"><b>Use mastered audio</b><label><input type="checkbox" id="mEnabled"> in the preview and the final mix</label></div>
+      <div class="row"><b>Noise removal</b><select id="mEngine"></select></div>
+      <div class="row"><b>Strength</b>
+        <label><input type="radio" name="mStr" value="gentle"> gentle (more natural)</label>
+        <label><input type="radio" name="mStr" value="full"> full (cleanest)</label></div>
+      <div class="row"><b>Tune to my voice</b><label><input type="checkbox" id="mMatch"> rumble filter and EQ learned from this mic and voice</label>
+        <button id="mLearn" title="Learn again from the active takes (after changing the mic, its placement or the room)">Re-learn</button></div>
+      <div class="row" style="margin-top:-6px"><b></b><span id="mProfile" class="muted" style="font-size:12px"></span></div>
+      <div class="row"><b>Loudness target</b><input type="number" id="mTarget" min="-24" max="-10" step="0.5" style="width:70px;font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 5px"> LUFS
+        <span class="muted" style="font-size:12px">−16 suits YouTube voice-over; per-shot levels are applied on top</span></div>
+      <div class="row"><b>Status</b><span id="mStatus" class="muted"></span></div>
+      <div id="mprog"><div></div></div>
+    </div>
+    <div style="padding:10px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end">
+      <button id="mAll" title="Master every take, including inactive ones">Master all takes</button>
+      <button id="mRun" class="primary">Master active takes</button>
+      <button id="mClose">Close</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = s => { if (s == null || isNaN(s)) return '–'; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
+const secs = s => s == null ? '–' : `${s.toFixed(1)} s`;
+let P = null;          // project info from the server
+let sel = 0;           // selected shot index
+const toast = (msg, ms = 2600) => { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms); };
+const api = async (url, opts) => { const r = await fetch(url, opts); const j = await r.json(); if (j && j.error) throw new Error(j.error); return j; };
+const q = o => new URLSearchParams(o).toString();
+
+// ------------------------------------------------------------ shots and timing
+function activeTake(s) { return (s.takes || []).find(t => t.id === s.active) || null; }
+function span(t) { return t.trim ? [t.trim[0], t.trim[1]] : [0, t.dur]; }   // the used part of a take
+function used(t) { const [a, b] = span(t); return b - a; }
+// a shot lasts: its fixed length if set, else take + gap, else its current render / script
+function planned(s) { if (s.length) return s.length; const t = activeTake(s); return t ? used(t) + s.gap : (s.render ? s.render.dur : s.planned); }
+// seconds of narration that run on past the end of the shot
+function spill(s) { const t = activeTake(s); return t ? Math.max(0, used(t) - planned(s)) : 0; }
+function status(s) {
+  if (!activeTake(s) && !s.length) return 'none';
+  // matches only if a re-render would give the same number of frames
+  const fps = P.fps || 30;
+  return s.render && Math.round(planned(s) * fps) === Math.round(s.render.dur * fps) ? 'same' : 'diff';
+}
+function mediaUrl(rel) { return `media?${q({ dir: P.dir, path: rel })}`; }
+function rawUrl(s, t) { return mediaUrl(`voice/takes/${s.sid}/${t.file}`); }
+function masteredUrl(t) { return mediaUrl(t.mfile) + `&k=${t.mastered || ''}`; }
+// the audio a take actually uses: mastered when mastering is on and up to date
+function useMastered(t) { return P.mastering.enabled && t.master === 'fresh'; }
+function takeUrl(s, t) { return useMastered(t) ? masteredUrl(t) : rawUrl(s, t); }
+let actx = null;
+// an <audio> routed through a gain stage, so per-shot levels (which can be positive) are heard
+function player(url, gainDb = 0) {
+  const au = new Audio(url);
+  try {
+    actx = actx || new AudioContext();
+    const g = actx.createGain(); g.gain.value = Math.pow(10, gainDb / 20);
+    actx.createMediaElementSource(au).connect(g).connect(actx.destination);
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) {}
+  return au;
+}
+
+// ------------------------------------------------------------ project loading
+async function openProject(dir) {
+  try {
+    $('#projName').textContent = 'loading…';
+    P = await api(`api/project?${q({ dir })}`);
+    history.replaceState(null, '', `?${q({ dir })}`);
+    $('#projName').textContent = P.name;
+    $('#projName').title = P.dir;
+    $('#renderBtn').disabled = false; $('#mixBtn').disabled = false;
+    $('#playBtn').disabled = !P.video;
+    sel = Math.min(sel, P.shots.length - 1);
+    setVideo();
+    renderList(); renderTimeline(); select(sel, false);
+    updateRender(P.render);
+    if (P.render && P.render.running) pollRender();
+    updateMasterUI();
+    if (P.master_job && P.master_job.running) pollMaster();
+  } catch (e) { $('#projName').textContent = 'no project'; toast(e.message, 6000); }
+}
+async function refresh() {
+  const keep = sel;
+  P = await api(`api/project?${q({ dir: P.dir })}`);
+  sel = keep; renderList(); renderTimeline(); select(sel, false);
+  if (P.mastering) updateMasterUI();
+}
+function setVideo() {
+  const v = $('#video');
+  if (P.video) { v.src = mediaUrl('build/with_clicks.mp4') + `&v=${P.video.mtime}`; }
+  else { v.removeAttribute('src'); v.load(); }
+  const fl = $('#finalLink');
+  if (P.final) { fl.href = mediaUrl('build/final_mix.mp4') + `&v=${P.final.mtime}`; fl.style.display = ''; } else fl.style.display = 'none';
+}
+
+// ------------------------------------------------------------ list
+function renderList() {
+  const L = $('#list'); L.innerHTML = '';
+  let section = null;
+  P.shots.forEach((s, i) => {
+    if (s.section !== section) { section = s.section; const h = document.createElement('div'); h.className = 'section'; h.textContent = section || '—'; L.appendChild(h); }
+    const d = document.createElement('div'); d.className = 'shot'; d.dataset.i = i;
+    const st = status(s), t = activeTake(s);
+    const delta = st === 'none' ? '<span class="delta none">no take</span>'
+      : `<span class="delta ${st}">${st === 'same' ? 'fits render' : (planned(s) - (s.render ? s.render.dur : 0) > 0 ? '+' : '') + (planned(s) - (s.render ? s.render.dur : 0)).toFixed(1) + ' s vs render'}</span>`;
+    const nxt = P.shots[i + 1], sp = spill(s);
+    const over = sp > 0 && nxt && activeTake(nxt) ? sp : 0;
+    const lenTxt = s.length ? `fixed <b style="color:var(--text)">${secs(s.length)}</b>${t ? ` (take ${secs(used(t))})` : ''}`
+      : t ? `take ${secs(used(t))} + gap ${s.gap.toFixed(1)} = <b style="color:var(--text)">${secs(planned(s))}</b>` : `scripted ${secs(s.scripted)}`;
+    const maxLen = Math.ceil(Math.max(t ? used(t) : 0, s.render ? s.render.dur : 0, s.scripted || 0) + 20);
+    d.innerHTML = `
+      <div class="top"><span class="sid">${s.sid}</span>
+        <span class="times muted">${lenTxt} · render ${s.render ? secs(s.render.dur) : '–'}${delta}</span></div>
+      <div class="cue">${esc(s.cue)}</div>
+      ${s.text ? `<div class="txt">${esc(s.text)}</div>` : '<div class="txt muted">(no narration)</div>'}
+      ${sp > 0 ? `<div class="warn">${over ? `⚠ narration runs ${sp.toFixed(1)} s into ${nxt.sid} and overlaps its take` : `narration runs ${sp.toFixed(1)} s into ${nxt ? nxt.sid : 'the end'}`}</div>` : ''}
+      <div class="controls">
+        <div class="len">
+          <label><input type="radio" name="lm-${s.sid}" value="auto" ${s.length ? '' : 'checked'}> take + gap</label>
+          <span class="gap">gap <input class="gapR" type="range" min="0" max="10" step="0.1" value="${s.gap}" ${s.length ? 'disabled' : ''}><span class="gv">${s.gap.toFixed(1)} s</span>
+            ${s.gap !== s.default_gap && !s.length ? `<button class="resetgap" title="default ${s.default_gap} s">reset</button>` : ''}</span>
+        </div>
+        <div class="len">
+          <label><input type="radio" name="lm-${s.sid}" value="fixed" ${s.length ? 'checked' : ''}> fixed length</label>
+          <input class="lenN" type="number" min="0.5" step="0.1" value="${planned(s).toFixed(1)}" ${s.length ? '' : 'disabled'}> s
+          <input class="lenR" type="range" min="0.5" max="${maxLen}" step="0.1" value="${planned(s).toFixed(1)}" ${s.length ? '' : 'disabled'}>
+          <span class="muted">can be shorter than the take</span>
+        </div>
+        <div class="len">
+          <span class="gap">level <input class="gainR" type="range" min="-12" max="12" step="0.5" value="${s.gain_db}"><span class="gnv">${s.gain_db > 0 ? '+' : ''}${s.gain_db.toFixed(1)} dB</span>
+            ${s.gain_db ? '<button class="resetgain">reset</button>' : ''}</span>
+          <span class="muted">this shot's narration, on top of mastering</span>
+        </div>
+        ${s.clip ? `<div class="len">
+          <span class="gap">clip <input class="clipR" type="range" min="-40" max="12" step="0.5" value="${Math.max(-40, s.clip_db)}" ${s.clip_db <= -60 ? 'disabled' : ''}><span class="cgv">${s.clip_db <= -60 ? 'muted' : (s.clip_db > 0 ? '+' : '') + s.clip_db.toFixed(1) + ' dB'}</span>
+            ${s.clip_db && s.clip_db > -60 ? '<button class="resetclip">reset</button>' : ''}</span>
+          <span class="muted">the sound of this shot's own footage${s.clip_file ? '' : ' (render to hear it)'}</span>
+          <label class="muted" style="white-space:nowrap"><input type="checkbox" class="clipM" style="width:auto" ${s.clip_db <= -60 ? 'checked' : ''}> mute</label>
+        </div>` : ''}
+        <div class="takes">${(s.takes || []).slice().reverse().map(tk => `
+          <div class="take"><label><input type="radio" name="tk-${s.sid}" value="${tk.id}" ${tk.id === s.active ? 'checked' : ''}> ${tk.id.slice(9, 15).replace(/(..)(..)(..)/, '$1:$2:$3')} · ${tk.trim ? `${secs(tk.dur)} → <b>${secs(used(tk))}</b> trimmed` : secs(tk.dur)}</label>
+            ${tk.master === 'fresh' ? '<span class="badge fresh">mastered</span>' : tk.master === 'stale' ? '<span class="badge stale">mastering out of date</span>' : ''}
+            ${tk.master === 'fresh' ? `<button data-raw="${tk.id}" title="the raw recording">▶ raw</button><button data-mst="${tk.id}" title="the mastered copy">▶ mastered</button>` : `<button data-raw="${tk.id}">▶</button>`}
+            <button data-del="${tk.id}">✕</button></div>`).join('') || '<span class="muted" style="font-size:12px">No takes yet. Press R to record.</span>'}</div>
+      </div>`;
+    d.addEventListener('click', e => { if (!e.target.closest('.controls')) select(i); });
+    const post = async body => { await api(`api/shot?${q({ dir: P.dir, sid: s.sid })}`, { method: 'POST', body: JSON.stringify(body) }); await refresh(); };
+    const rng = d.querySelector('.gapR');
+    rng.addEventListener('input', () => { d.querySelector('.gv').textContent = `${(+rng.value).toFixed(1)} s`; });
+    rng.addEventListener('change', () => post({ gap: +rng.value }));
+    const rg = d.querySelector('.resetgap');
+    if (rg) rg.addEventListener('click', () => post({ gap: s.default_gap }));
+    d.querySelectorAll(`input[name="lm-${s.sid}"]`).forEach(r => r.addEventListener('change', () =>
+      post({ length: r.value === 'fixed' ? +planned(s).toFixed(1) : null })));
+    const lenN = d.querySelector('.lenN'), lenR = d.querySelector('.lenR');
+    lenR.addEventListener('input', () => { lenN.value = (+lenR.value).toFixed(1); });
+    lenR.addEventListener('change', () => post({ length: +lenR.value }));
+    lenN.addEventListener('change', () => { if (+lenN.value > 0) post({ length: +lenN.value }); });
+    d.querySelectorAll('input[name="tk-' + s.sid + '"]').forEach(r => r.addEventListener('change', () => post({ active: r.value })));
+    d.querySelectorAll('[data-raw]').forEach(b => b.addEventListener('click', () => playTake(s, s.takes.find(t => t.id === b.dataset.raw), null, 'raw')));
+    d.querySelectorAll('[data-mst]').forEach(b => b.addEventListener('click', () => playTake(s, s.takes.find(t => t.id === b.dataset.mst), null, 'mastered')));
+    const gr = d.querySelector('.gainR');
+    gr.addEventListener('input', () => { d.querySelector('.gnv').textContent = `${+gr.value > 0 ? '+' : ''}${(+gr.value).toFixed(1)} dB`; });
+    gr.addEventListener('change', () => post({ gain: +gr.value }));
+    const rgn = d.querySelector('.resetgain');
+    if (rgn) rgn.addEventListener('click', () => post({ gain: 0 }));
+    const cr = d.querySelector('.clipR');
+    if (cr) {
+      cr.addEventListener('input', () => { d.querySelector('.cgv').textContent = `${+cr.value > 0 ? '+' : ''}${(+cr.value).toFixed(1)} dB`; });
+      cr.addEventListener('change', () => post({ clip_gain: +cr.value }));
+      d.querySelector('.clipM').addEventListener('change', e => post({ clip_gain: e.target.checked ? -60 : 0 }));
+      const rc = d.querySelector('.resetclip'); if (rc) rc.addEventListener('click', () => post({ clip_gain: 0 }));
+    }
+    d.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Delete this take?')) return;
+      post({ delete: b.dataset.del }); }));
+    L.appendChild(d);
+  });
+}
+function esc(s) { return (s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+
+function select(i, scroll = true) {
+  if (!P) return;
+  sel = Math.max(0, Math.min(P.shots.length - 1, i));
+  document.querySelectorAll('.shot').forEach(e => e.classList.toggle('sel', +e.dataset.i === sel));
+  document.querySelectorAll('#timeline .seg').forEach(e => e.classList.toggle('sel', +e.dataset.i === sel));
+  const s = P.shots[sel];
+  $('#psid').textContent = s.sid; $('#psection').textContent = s.section;
+  if (editing.sid && editing.sid !== s.sid) saveScript();
+  editing.sid = s.sid;
+  $('#pcueEdit').value = s.cue; $('#pcueEdit').disabled = false;
+  $('#ptextEdit').value = s.text; $('#ptextEdit').disabled = false;
+  $('#ptextEdit').placeholder = 'No narration for this shot. Type some to add it to SCRIPT.md.';
+  $('#saveState').textContent = '';
+  $('#recBtn').disabled = false;
+  trim.load(s);
+  if (scroll) { const el = document.querySelector(`.shot[data-i="${sel}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  if (!preview.playing && s.render && $('#video').src) { $('#video').currentTime = s.render.start + 0.05; }
+}
+
+// ------------------------------------------------------------ timeline
+function renderTimeline() {
+  const T = $('#timeline'); T.querySelectorAll('.seg').forEach(e => e.remove());
+  const total = P.shots.reduce((a, s) => a + planned(s), 0);
+  let x = 0;
+  P.shots.forEach((s, i) => {
+    const w = planned(s) / total * 100;
+    const d = document.createElement('div'); d.className = `seg ${status(s)}`; d.dataset.i = i;
+    d.style.left = x + '%'; d.style.width = w + '%'; d.title = `${s.sid}: ${secs(planned(s))} (render ${s.render ? secs(s.render.dur) : '–'})`;
+    if (w > 1.6) d.innerHTML = `<span>${s.sid}</span>`;
+    d.addEventListener('click', e => { e.stopPropagation(); select(i); if (preview.playing) preview.start(i); });
+    T.appendChild(d); x += w;
+  });
+  P._total = total;
+}
+function plannedStart(i) { let t = 0; for (let k = 0; k < i; k++) t += planned(P.shots[k]); return t; }
+
+// ------------------------------------------------------------ preview
+// Plays the current render shot by shot, with each shot's active take on top.
+// When a shot's planned length (take + gap) is longer than its render, the
+// video holds on its last frame; when shorter, it skips to the next shot.
+const preview = {
+  playing: false, i: 0, t0: 0, held: false, narrs: [], clipAu: null,
+  // i: shot to play; carry: keep narration that is still running from the previous shot
+  start(i, carry = false) {
+    if (!carry) this.stop(true);
+    if (!P.video) { toast('No render yet. Press "Re-render to fit takes".'); return; }
+    this.playing = true; this.i = i; this.t0 = performance.now(); this.held = false;
+    const s = P.shots[i], v = $('#video');
+    document.querySelectorAll('.shot').forEach(e => e.classList.toggle('playing', +e.dataset.i === i));
+    if (s.render) { v.currentTime = s.render.start; v.play().catch(() => {}); } else { v.pause(); }
+    if (this.clipAu) { this.clipAu.pause(); this.clipAu = null; }
+    if (s.clip_file && s.clip_db > -60) {
+      // the shot's own footage sound, at its clip level; it belongs to this shot only
+      this.clipAu = player(mediaUrl(s.clip_file.path) + `&v=${s.clip_file.mtime}`, s.clip_db);
+      this.clipAu.play().catch(() => {});
+    }
+    const t = activeTake(s);
+    if (t) {
+      const [a, b] = span(t), au = player(takeUrl(s, t), s.gain_db);
+      au.currentTime = a; au.play().catch(() => {});
+      this.narrs.push({ au, end: b });
+    }
+    $('#playBtn').textContent = '▶ Restart from selected'; $('#stopBtn').disabled = false;
+    if (sel !== i) select(i);
+    requestAnimationFrame(() => this.tick());
+  },
+  stop() {
+    this.playing = false; $('#video').pause();
+    this.narrs.forEach(n => n.au.pause()); this.narrs = [];
+    if (this.clipAu) { this.clipAu.pause(); this.clipAu = null; }
+    document.querySelectorAll('.shot.playing').forEach(e => e.classList.remove('playing'));
+    $('#holdMsg').textContent = ''; $('#stopBtn').disabled = true; $('#playBtn').textContent = '▶ Play from selected';
+  },
+  tick() {
+    if (!this.playing) return;
+    const s = P.shots[this.i], v = $('#video');
+    const el = (performance.now() - this.t0) / 1000, plan = planned(s);
+    // stop each take at its trim end
+    this.narrs = this.narrs.filter(n => { if (n.au.currentTime >= n.end || n.au.ended) { n.au.pause(); return false; } return true; });
+    if (s.render && !this.held && v.currentTime >= s.render.start + s.render.dur - 0.05) { v.pause(); this.held = true; }
+    $('#holdMsg').textContent = this.held ? `holding: shot runs ${(plan - s.render.dur).toFixed(1)} s past the render` :
+      (s.render && plan < s.render.dur - 0.05 ? `will skip the last ${(s.render.dur - plan).toFixed(1)} s of the render` : '');
+    const g = plannedStart(this.i) + Math.min(el, plan);
+    $('#clock').textContent = `${fmt(g)} / ${fmt(P._total)}`;
+    $('#playhead').style.left = (g / P._total * 100) + '%';
+    if (el >= plan) {
+      if (this.i + 1 < P.shots.length) { this.start(this.i + 1, true); return; }
+      this.stop(); return;
+    }
+    requestAnimationFrame(() => this.tick());
+  },
+};
+$('#playBtn').addEventListener('click', () => preview.start(sel));
+$('#stopBtn').addEventListener('click', () => preview.stop());
+$('#timeline').addEventListener('click', e => {
+  if (!P) return; const r = e.currentTarget.getBoundingClientRect(); const t = (e.clientX - r.left) / r.width * P._total;
+  let acc = 0; for (let i = 0; i < P.shots.length; i++) { acc += planned(P.shots[i]); if (t < acc) { select(i); break; } }
+});
+let takeAudio = null;
+function playTake(s, t, from, which) {
+  if (takeAudio) takeAudio.pause();
+  const url = which === 'raw' ? rawUrl(s, t) : which === 'mastered' ? masteredUrl(t) : takeUrl(s, t);
+  const [a, b] = span(t), au = player(url, which === 'raw' ? 0 : s.gain_db);
+  au.currentTime = from != null ? from : a; au.play();
+  au.ontimeupdate = () => { if (au.currentTime >= b) au.pause(); };
+  takeAudio = au; return au;
+}
+
+// ------------------------------------------------------------ recording
+const rec = { stream: null, ctx: null, src: null, pcm: false, stop: null, t0: 0, on: false, an: null };
+async function listMics() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const m = $('#mic'), cur = localStorage.getItem('studio.mic');
+    m.innerHTML = devs.map(d => `<option value="${d.deviceId}">${esc(d.label || 'Microphone')}</option>`).join('');
+    if (cur && devs.some(d => d.deviceId === cur)) m.value = cur;
+  } catch (e) {}
+}
+$('#mic').addEventListener('change', () => { localStorage.setItem('studio.mic', $('#mic').value); if (rec.stream) { rec.stream.getTracks().forEach(t => t.stop()); rec.stream = null; if (rec.ctx) rec.ctx.close(); rec.ctx = null; } });
+async function getStream() {
+  if (rec.stream) return rec.stream;
+  const id = $('#mic').value;
+  rec.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    deviceId: id ? { exact: id } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+  await listMics();
+  // 48 kHz like the mic, so nothing is resampled; the samples go to the take untouched
+  const ctx = rec.ctx = new AudioContext({ sampleRate: 48000 }); const srcN = rec.src = ctx.createMediaStreamSource(rec.stream);
+  rec.an = ctx.createAnalyser(); rec.an.fftSize = 1024; srcN.connect(rec.an);
+  try {
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([PCM_WORKLET], { type: 'text/javascript' })));
+    rec.pcm = true;
+  } catch (e) { rec.pcm = false; }
+  return rec.stream;
+}
+// Lossless capture: an AudioWorklet hands over the mic's raw float samples (no codec).
+const PCM_WORKLET = `registerProcessor('pcm-tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.on = true; this.port.onmessage = e => { if (e.data === 'stop') { this.on = false; this.port.postMessage('done'); } }; }
+  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (this.on && ch) this.port.postMessage(ch.slice(0)); return this.on; }
+});`;
+function encodeWav(chunks, sr) {   // 32-bit float mono WAV
+  const n = chunks.reduce((a, c) => a + c.length, 0), buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf);
+  const str = (o, t) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 3, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true);
+  v.setUint16(32, 4, true); v.setUint16(34, 32, true); str(36, 'data'); v.setUint32(40, n * 4, true);
+  const out = new Float32Array(buf, 44); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+function startPcm() {
+  const node = new AudioWorkletNode(rec.ctx, 'pcm-tap', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+  const mute = rec.ctx.createGain(); mute.gain.value = 0;
+  rec.src.connect(node); node.connect(mute); mute.connect(rec.ctx.destination);   // keep it pulled, silently
+  const chunks = [];
+  let done;
+  node.port.onmessage = e => { if (e.data === 'done') done(); else chunks.push(e.data); };
+  return { stop: () => new Promise(r => { done = r; node.port.postMessage('stop'); })
+    .then(() => { rec.src.disconnect(node); node.disconnect(); mute.disconnect(); return encodeWav(chunks, rec.ctx.sampleRate); }) };
+}
+async function toggleRecord() {
+  if (!P) return;
+  if (rec.on) { rec.stop(); return; }
+  preview.stop();
+  await saveScript();
+  let stream;
+  try { stream = await getStream(); } catch (e) { toast('Microphone unavailable: ' + e.message, 5000); return; }
+  const s = P.shots[sel];
+  if (rec.ctx.state !== 'running') await rec.ctx.resume();
+  rec.on = true; rec.t0 = performance.now(); rec.sid = s.sid;
+  const finish = async blob => {
+    rec.on = false; $('#recBtn').classList.remove('on'); $('#recBtn').textContent = '● Record';
+    $('#recInfo').textContent = 'saving…';
+    try {
+      const tk = await api(`api/take?${q({ dir: P.dir, sid: rec.sid, trim: $('#trim').checked ? 1 : 0 })}`, { method: 'POST', body: blob });
+      $('#recInfo').textContent = tk.trim ? `saved ${secs(tk.dur)}; trimmed to ${secs(tk.trim[1] - tk.trim[0])} (drag the handles or reset to change)` : `saved ${secs(tk.dur)}`;
+      await refresh();
+      if (P.mastering.enabled) pollMaster();
+      if ($('#advance').checked) select(sel + 1);
+    } catch (e) { $('#recInfo').textContent = ''; toast(e.message, 6000); }
+  };
+  if (rec.pcm) {
+    const tap = startPcm();
+    rec.stop = () => tap.stop().then(finish);
+  } else {   // no AudioWorklet: fall back to the browser's encoder (lossy Opus)
+    const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 256000 } : undefined), chunks = [];
+    mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+    mr.onstop = () => finish(new Blob(chunks, { type: mr.mimeType }));
+    rec.stop = () => mr.stop();
+    mr.start(250);
+  }
+  $('#recBtn').classList.add('on'); $('#recBtn').textContent = '■ Stop'; $('#recInfo').textContent = `recording ${s.sid}…`;
+  const buf = new Float32Array(1024);
+  (function meter() {
+    if (!rec.on) { $('#meter > div').style.width = '0'; return; }
+    $('#rectime').textContent = `${((performance.now() - rec.t0) / 1000).toFixed(1)} s`;
+    rec.an.getFloatTimeDomainData(buf); let pk = 0; for (const x of buf) pk = Math.max(pk, Math.abs(x));
+    const m = $('#meter > div'); m.style.width = Math.min(100, pk * 140) + '%'; m.style.background = pk > 0.9 ? 'var(--rec)' : 'var(--ok)';
+    requestAnimationFrame(meter);
+  })();
+}
+$('#recBtn').addEventListener('click', toggleRecord);
+
+// ------------------------------------------------------------ rendering
+$('#mixBtn').addEventListener('click', async () => {
+  preview.stop();
+  const r = await api(`api/mix?${q({ dir: P.dir })}`, { method: 'POST' });
+  if (!r.started) toast('A render is already running.');
+  pollRender();
+});
+$('#renderBtn').addEventListener('click', async () => {
+  preview.stop();
+  const r = await api(`api/render?${q({ dir: P.dir })}`, { method: 'POST' });
+  if (!r.started) toast('A render is already running.');
+  pollRender();
+});
+function updateRender(r) {
+  const bar = $('#progress'), msg = $('#renderMsg');
+  if (r && r.running) {
+    bar.style.display = 'block'; $('#renderBtn').disabled = true; $('#mixBtn').disabled = true;
+    const pct = r.total ? r.done / r.total * 100 : 3; bar.firstElementChild.style.width = pct + '%';
+    msg.textContent = r.total == null ? 'preparing…' : (r.done < r.total ? `rendering ${r.done}/${r.total} shots` : 'assembling…');
+  } else {
+    bar.style.display = 'none'; $('#renderBtn').disabled = !P; $('#mixBtn').disabled = !P;
+    if (r && r.ok === false) { msg.textContent = 'render failed'; msg.title = (r.log || []).slice(-15).join('\n'); }
+    else if (r && r.ok) { msg.textContent = `rendered ${new Date(r.finished * 1000).toLocaleTimeString()}`; }
+  }
+}
+async function pollRender() {
+  const r = await api(`api/render?${q({ dir: P.dir })}`);
+  updateRender(r);
+  if (r.running) { setTimeout(pollRender, 1000); return; }
+  if (r.ok) { toast('Render finished'); P = await api(`api/project?${q({ dir: P.dir })}`); setVideo(); renderList(); renderTimeline(); select(sel, false); $('#playBtn').disabled = !P.video; }
+  else if (r.ok === false) toast('Render failed. Hover "render failed" for the log.', 6000);
+}
+
+// ------------------------------------------------------------ project browser
+async function browse(path) {
+  const b = await api(`api/browse?${q(path ? { path } : {})}`);
+  $('#mpath').textContent = b.path; $('#upBtn').disabled = !b.parent; $('#upBtn').onclick = () => browse(b.parent);
+  $('#mopen').disabled = !b.is_project; $('#mopen').onclick = () => { $('#modal').style.display = 'none'; openProject(b.path); };
+  $('#mhint').textContent = b.is_project ? 'This folder is a project.' : 'Pick a folder that contains src/scenes.py.';
+  $('#mlist').innerHTML = '';
+  b.entries.forEach(e => {
+    const li = document.createElement('li');
+    li.innerHTML = `📁 ${esc(e.name)} ${e.is_project ? '<span class="tag">project · double-click to open</span>' : ''}`;
+    li.addEventListener('click', () => browse(e.path));
+    if (e.is_project) li.addEventListener('dblclick', () => { $('#modal').style.display = 'none'; openProject(e.path); });
+    $('#mlist').appendChild(li);
+  });
+}
+$('#openBtn').addEventListener('click', () => { $('#modal').style.display = 'flex'; browse(P ? P.dir.replace(/\/[^/]+$/, '') : null); });
+$('#mcancel').addEventListener('click', () => $('#modal').style.display = 'none');
+
+// ------------------------------------------------------------ script editing
+const editing = { sid: null };
+async function saveScript() {
+  if (!P || !editing.sid) return;
+  const s = P.shots.find(x => x.sid === editing.sid);
+  const text = $('#ptextEdit').value.trim(), cue = $('#pcueEdit').value.trim();
+  if (!s || (text === (s.text || '') && cue === (s.cue || ''))) return;
+  try {
+    $('#saveState').textContent = 'saving…';
+    await api(`api/script?${q({ dir: P.dir, sid: s.sid })}`, { method: 'POST', body: JSON.stringify({ text, cue }) });
+    s.text = text; s.cue = cue;
+    $('#saveState').textContent = 'saved to SCRIPT.md ✓';
+    const keep = sel; await refresh(); if (keep === sel) $('#saveState').textContent = 'saved to SCRIPT.md ✓';
+  } catch (e) { $('#saveState').textContent = 'not saved'; toast(e.message, 6000); }
+}
+$('#ptextEdit').addEventListener('input', () => { $('#saveState').textContent = 'unsaved changes'; });
+$('#pcueEdit').addEventListener('input', () => { $('#saveState').textContent = 'unsaved changes'; });
+$('#ptextEdit').addEventListener('blur', saveScript);
+$('#pcueEdit').addEventListener('blur', saveScript);
+$('#pcueEdit').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+window.addEventListener('beforeunload', e => { if ($('#saveState').textContent === 'unsaved changes') { e.preventDefault(); e.returnValue = ''; } });
+
+// ------------------------------------------------------------ trim editor
+// Non-destructive: drag the in/out handles; the take file is never cut.
+const trim = {
+  s: null, t: null, peaks: null, a: 0, b: 0, drag: null, au: null,
+  async load(s) {
+    const t = activeTake(s);
+    this.s = s; this.t = t; this.peaks = null;
+    $('#trimBox').style.display = t ? '' : 'none';
+    if (!t) return;
+    [this.a, this.b] = span(t);
+    this.draw();
+    try {
+      const r = await api(`api/peaks?${q({ dir: P.dir, sid: s.sid, take: t.id })}`);
+      if (this.t === t) { this.peaks = r.peaks; this.draw(); }
+    } catch (e) {}
+  },
+  x2t(x) { const c = $('#wave'); return Math.max(0, Math.min(this.t.dur, x / c.clientWidth * this.t.dur)); },
+  t2x(t) { return t / this.t.dur * $('#wave').width; },
+  draw(playAt) {
+    const c = $('#wave'), g = c.getContext('2d'), W = c.width, H = c.height;
+    g.clearRect(0, 0, W, H);
+    if (!this.t) return;
+    const pk = this.peaks;
+    g.fillStyle = '#8fb59a';
+    if (pk) for (let i = 0; i < W; i++) {
+      const v = pk[Math.floor(i / W * pk.length)] || 0, h = Math.max(1, v * H * 0.95);
+      g.fillRect(i, H / 2 - h / 2, 1, h);
+    }
+    const xa = this.t2x(this.a), xb = this.t2x(this.b);
+    g.fillStyle = '#000000b0'; g.fillRect(0, 0, xa, H); g.fillRect(xb, 0, W - xb, H);
+    g.fillStyle = '#c9b27c'; g.fillRect(xa - 2, 0, 4, H); g.fillRect(xb - 2, 0, 4, H);
+    g.fillRect(xa - 2, 0, 14, 14); g.fillRect(xb - 12, H - 14, 14, 14);
+    if (playAt != null) { g.fillStyle = '#e6e4de'; g.fillRect(this.t2x(playAt) - 1, 0, 2, H); }
+    $('#trimInfo').textContent = `in ${this.a.toFixed(2)} s · out ${this.b.toFixed(2)} s · uses ${(this.b - this.a).toFixed(2)} of ${this.t.dur.toFixed(2)} s`;
+  },
+  async save() {
+    const full = this.a <= 0.001 && this.b >= this.t.dur - 0.001;
+    await api(`api/shot?${q({ dir: P.dir, sid: this.s.sid })}`, { method: 'POST',
+      body: JSON.stringify({ trim: { take: this.t.id, start: full ? null : this.a, end: full ? null : this.b } }) });
+    await refresh();
+  },
+  play(from) {
+    const au = playTake(this.s, { ...this.t, trim: [this.a, this.b] }, from);
+    const step = () => { if (au.paused || au !== takeAudio) { this.draw(); return; } this.draw(au.currentTime); requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  },
+};
+(function () {
+  const c = $('#wave');
+  c.addEventListener('mousedown', e => {
+    if (!trim.t) return;
+    const x = e.offsetX, ta = trim.t2x(trim.a) / c.width * c.clientWidth, tb = trim.t2x(trim.b) / c.width * c.clientWidth;
+    if (Math.abs(x - ta) < 10) trim.drag = 'a';
+    else if (Math.abs(x - tb) < 10) trim.drag = 'b';
+    else { const t = trim.x2t(x); if (t >= trim.a && t < trim.b) trim.play(t); }
+  });
+  window.addEventListener('mousemove', e => {
+    if (!trim.drag) return;
+    const r = c.getBoundingClientRect(), t = trim.x2t(e.clientX - r.left);
+    if (trim.drag === 'a') trim.a = Math.min(t, trim.b - 0.1); else trim.b = Math.max(t, trim.a + 0.1);
+    trim.draw();
+  });
+  window.addEventListener('mouseup', () => { if (trim.drag) { trim.drag = null; trim.save(); } });
+  c.addEventListener('mousemove', e => {
+    if (!trim.t || trim.drag) return;
+    const ta = trim.t2x(trim.a) / c.width * c.clientWidth, tb = trim.t2x(trim.b) / c.width * c.clientWidth;
+    c.style.cursor = Math.abs(e.offsetX - ta) < 10 || Math.abs(e.offsetX - tb) < 10 ? 'ew-resize' : 'pointer';
+  });
+  $('#trimPlay').addEventListener('click', () => trim.play());
+  $('#trimReset').addEventListener('click', () => { trim.a = 0; trim.b = trim.t.dur; trim.draw(); trim.save(); });
+})();
+
+// ------------------------------------------------------------ mastering
+function masterSummary() {
+  const act = P.shots.map(s => activeTake(s)).filter(Boolean);
+  const fresh = act.filter(t => t.master === 'fresh').length;
+  return { act: act.length, fresh, stale: act.length - fresh };
+}
+function updateMasterUI() {
+  const m = P.mastering, sm = masterSummary(), j = P.master_job || {};
+  $('#masterBtn').disabled = false;
+  const stage = j.running && !j.done && (j.log || []).some(l => l.startsWith('removing noise')) && !(j.log || []).includes('leveling…');
+  $('#masterMsg').textContent = stage ? `mastering: removing noise from ${j.total} takes…` : j.running ? `mastering ${j.done || 0}/${j.total ?? '…'}` :
+    m.enabled ? `mastered ${sm.fresh}/${sm.act}` : 'mastering off';
+  $('#mEnabled').checked = !!m.enabled;
+  $('#mEngine').innerHTML = m.engines.map(e => `<option value="${e.id}" ${e.available ? '' : 'disabled'}>${esc(e.label)}${e.available ? '' : ' (not installed)'}</option>`).join('');
+  $('#mEngine').value = m.engine_used;
+  document.querySelectorAll('input[name=mStr]').forEach(r => r.checked = r.value === m.strength);
+  $('#mTarget').value = m.target;
+  $('#mMatch').checked = !!m.voice_match;
+  $('#mProfile').textContent = m.voice_match ? m.profile_text : 'off: a fixed 75 Hz rumble filter, no EQ';
+  $('#mLearn').disabled = !m.voice_match || !!j.running;
+  $('#mStatus').textContent = stage ? `removing noise from all ${j.total} takes in one pass (the model loads once); leveling follows` :
+    j.running ? `leveling: ${j.done || 0} of ${j.total ?? '…'} takes` :
+    `${sm.fresh} of ${sm.act} active takes mastered with these settings` + (sm.stale && sm.act ? ` · ${sm.stale} to do` : '');
+  const bar = $('#mprog'); bar.style.display = j.running ? 'block' : 'none';
+  bar.firstElementChild.style.width = j.running && j.total ? (j.done / j.total * 100) + '%' : '3%';
+  $('#mRun').disabled = $('#mAll').disabled = !!j.running;
+}
+async function setMaster(body) {
+  await api(`api/master/settings?${q({ dir: P.dir })}`, { method: 'POST', body: JSON.stringify(body) });
+  await refresh(); updateMasterUI();
+}
+async function runMaster(all) {
+  await api(`api/master?${q({ dir: P.dir })}`, { method: 'POST', body: JSON.stringify({ all }) });
+  pollMaster();
+}
+async function pollMaster() {
+  const j = await api(`api/master?${q({ dir: P.dir })}`);
+  P.master_job = j; updateMasterUI();
+  if (j.running) { setTimeout(pollMaster, 1000); return; }
+  if (j.ok === false) toast('Mastering failed: ' + (j.log || []).slice(-1)[0], 8000);
+  await refresh(); updateMasterUI();
+}
+$('#masterBtn').addEventListener('click', () => { updateMasterUI(); $('#mmodal').style.display = 'flex'; });
+$('#mClose').addEventListener('click', () => $('#mmodal').style.display = 'none');
+$('#mEnabled').addEventListener('change', async e => { await setMaster({ enabled: e.target.checked }); if (e.target.checked && masterSummary().stale) runMaster(false); });
+$('#mEngine').addEventListener('change', e => setMaster({ engine: e.target.value }));
+document.querySelectorAll('input[name=mStr]').forEach(r => r.addEventListener('change', () => setMaster({ strength: r.value })));
+$('#mTarget').addEventListener('change', e => setMaster({ target: +e.target.value }));
+$('#mMatch').addEventListener('change', e => setMaster({ voice_match: e.target.checked }));
+$('#mLearn').addEventListener('click', async () => {
+  try { await setMaster({ learn: true }); toast('Voice profile re-learned: master the takes to apply it'); } catch (e) { toast(e.message, 6000); }
+});
+$('#mRun').addEventListener('click', () => runMaster(false));
+$('#mAll').addEventListener('click', () => runMaster(true));
+
+// ------------------------------------------------------------ keys
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveScript(); return; }
+  if (e.target.matches('input, textarea, select') || $('#modal').style.display === 'flex' || $('#mmodal').style.display === 'flex') return;
+  if (e.key === 'r' || e.key === 'R') { e.preventDefault(); toggleRecord(); }
+  else if (e.key === ' ') { e.preventDefault(); if (rec.on) toggleRecord(); else if (preview.playing) preview.stop(); else preview.start(sel); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); if (!rec.on) select(sel + 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (!rec.on) select(sel - 1); }
+  else if (e.key === 'p' || e.key === 'P') { const s = P && P.shots[sel]; const t = s && activeTake(s); if (t) playTake(s, t); }
+});
+
+// ------------------------------------------------------------ start
+listMics();
+const start = new URLSearchParams(location.search).get('dir');
+if (start) openProject(start);
+</script>
+</body>
+</html>

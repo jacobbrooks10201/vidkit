@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit &amp; Mix</title>
+<style>
+  :root { --bg: #0c0c0d; --panel: #141416; --panel2: #1b1b1e; --line: #2a2a2e; --text: #e6e4de; --dim: #8d8b86;
+          --accent: #c9b27c; --clip: #2f4a5e; --clipb: #6f9cc0; --seg: #3d3a2f; --segb: #c9b27c; --sel: #e6c27a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+  button { cursor: pointer; } button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: #2b2b30; border-color: #4a4a50; }
+  input[type=number] { width: 84px; }
+  input[type=range] { accent-color: var(--accent); }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 600; }
+  .grow { flex: 1; } .muted { color: var(--dim); }
+  #top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 16px; padding: 12px 16px; }
+  video { width: 100%; aspect-ratio: 16/9; background: #000; border: 1px solid var(--line); border-radius: 8px; display: block; }
+  #transport { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  #clock { font-variant-numeric: tabular-nums; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .panel h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; font-size: 13px; }
+  .row > b { width: 76px; font-weight: 500; color: var(--dim); }
+  #progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; display: none; margin-top: 8px; }
+  #progress > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #tlwrap { margin: 0 16px 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  #tlbar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; flex-wrap: wrap; }
+  #scroller { overflow-x: auto; overflow-y: hidden; position: relative; }
+  #tl { position: relative; min-height: 120px; }
+  #ruler { height: 22px; position: relative; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid #3a3a3e; font-size: 10px; color: var(--dim); padding-left: 3px; white-space: nowrap; }
+  .lane { position: relative; height: 64px; border-bottom: 1px solid var(--line); }
+  .lane.vlane { height: 72px; background: #17161299; }
+  .lane .label { position: sticky; left: 0; z-index: 3; display: inline-block; font-size: 11px; color: var(--dim); background: #141416cc; padding: 1px 6px; border-radius: 0 0 6px 0; pointer-events: none; }
+  .clip { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; background: var(--clip); border: 1px solid var(--clipb); overflow: hidden; cursor: grab; }
+  .clip.seg { background: var(--seg); border-color: var(--segb); }
+  .clip.seg.alt { background: #353128; }
+  .clip.sel { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); }
+  .clip.muted { opacity: .4; }
+  .clip.ghost { opacity: .5; outline: 2px dashed var(--sel); }
+  .clip canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .clip .name { position: absolute; left: 6px; top: 2px; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; pointer-events: none; white-space: nowrap; z-index: 2; }
+  .clip .edge { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 2; }
+  .clip .edge.l { left: 0; } .clip .edge.r { right: 0; }
+  .fade { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; }
+  #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); z-index: 5; pointer-events: none; }
+  #dropmark { position: absolute; top: 22px; height: 72px; width: 3px; background: var(--sel); z-index: 6; display: none; pointer-events: none; }
+  #drop { position: fixed; inset: 0; background: #000b; display: none; align-items: center; justify-content: center; font-size: 22px; z-index: 30; border: 3px dashed var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  td { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  a { color: var(--accent); }
+  .note { font-size: 12px; color: var(--dim); }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Edit &amp; Mix</h1>
+  <span id="pname" class="muted"></span>
+  <span class="grow"></span>
+  <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+  <span id="saved" class="muted" style="font-size:12px"></span>
+</header>
+<div id="top">
+  <div>
+    <video id="v" preload="auto" playsinline></video>
+    <div id="transport">
+      <button id="play">▶ Play</button>
+      <button id="split" title="Cut the picture at the playhead (S)">✂ Split</button>
+      <span id="clock">0:00.0 / 0:00.0</span>
+      <span class="grow"></span>
+      <span class="note"><kbd>Space</kbd> play · <kbd>S</kbd> split · <kbd>Del</kbd> remove · <kbd>←</kbd>/<kbd>→</kbd> nudge (Shift: more) · <kbd>Home</kbd> start</span>
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <h3>Add</h3>
+      <div class="row"><b>Video</b><select id="vfiles" style="flex:1;min-width:0"></select></div>
+      <div class="row"><span style="width:76px"></span><button id="insHere">Insert at playhead</button><button id="insEnd">Append</button></div>
+      <div class="row"><b>Audio</b><select id="afiles" style="flex:1;min-width:0"></select></div>
+      <div class="row"><span style="width:76px"></span><button id="addZero">Add at 0:00</button><button id="addHere">Add at playhead</button>
+        <label class="muted"><input type="file" id="upload" accept="audio/*,video/*" multiple style="display:none"><span style="text-decoration:underline;cursor:pointer">upload…</span></label></div>
+      <div class="row note" id="midiNote" style="display:none"></div>
+    </div>
+    <div class="panel" id="props">
+      <h3 id="ptitle">Nothing selected</h3>
+      <div id="pbody"></div>
+    </div>
+    <div class="panel">
+      <h3>Export</h3>
+      <div class="row"><label><input type="checkbox" id="ln"> normalise loudness to</label><input type="number" id="lnT" step="0.5" min="-24" max="-9"> LUFS <span class="note">(YouTube plays at −14)</span></div>
+      <div class="row note" id="expNote"></div>
+      <div class="row"><button id="export" class="primary">Export final video</button><span id="expMsg" class="muted"></span></div>
+      <div id="progress"><div></div></div>
+      <table id="exports"></table>
+    </div>
+  </div>
+</div>
+<div id="tlwrap">
+  <div id="tlbar">Zoom <input type="range" id="zoom" min="0" max="100" value="15"><span class="muted" id="zoomv"></span>
+    <span class="grow"></span><span class="muted">Picture: drag a segment to reorder it, its edges to trim (the rest closes up). Audio: drag to move, edges to trim. Snaps to cuts and the playhead (Shift: no snap).</span></div>
+  <div id="scroller"><div id="tl"><div id="ruler"></div><div id="lanes"></div><div id="playhead"></div><div id="dropmark"></div></div></div>
+</div>
+<div id="drop">Drop audio or video files to add them to this project</div>
+<script>
+const $ = s => document.querySelector(s);
+const DIR = new URLSearchParams(location.search).get('dir') || '';
+const qs = o => new URLSearchParams({ dir: DIR, ...o }).toString();
+const api = async (u, body, raw) => {
+  const r = await fetch(u, body === undefined ? undefined : { method: 'POST', body: raw ? body : JSON.stringify(body) });
+  const j = await r.json(); if (j && j.error) throw new Error(j.error); return j;
+};
+const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
+const base = p => p.split('/').pop();
+const uid = () => Math.random().toString(36).slice(2, 9);
+const V = $('#v');
+let P = null, E = null, VF = {}, AF = {}, sel = null, pps = 4;
+let T = 0, playing = false;         // the timeline position (s) and transport state
+const PEAKS = {};
+
+// ---------------------------------------------------------------- loading
+async function load() {
+  if (!DIR) { $('#pname').textContent = 'choose a project at the top of the page'; return; }
+  P = await api(`api/project?${qs({})}`);
+  E = P.edit;
+  E.video.forEach(s => s.id = s.id || uid());
+  E.clips.forEach(c => c.id = c.id || uid());
+  $('#pname').textContent = P.name;
+  setFiles(P.files);
+  $('#ln').checked = !!E.loudnorm.enabled; $('#lnT').value = E.loudnorm.target;
+  history_ = [JSON.stringify(E)]; hpos = 0;
+  setZoom(); renderProps(); renderExports(P.exports); seek(0);
+  if (P.job && P.job.running) pollExport();
+}
+function setFiles(f) {
+  VF = Object.fromEntries(f.video.map(x => [x.path, x])); AF = Object.fromEntries(f.audio.map(x => [x.path, x]));
+  $('#vfiles').innerHTML = f.video.map(x => `<option value="${x.path}">${x.path} · ${fmt(x.duration)}</option>`).join('') || '<option value="">no videos yet</option>';
+  $('#afiles').innerHTML = f.audio.map(x => `<option value="${x.path}">${x.path} · ${fmt(x.duration)}${x.channels === 1 ? ' · mono' : ''}</option>`).join('') ||
+    '<option value="">no audio files yet: upload or drop some</option>';
+  const m = f.midi_without_wav || [];
+  $('#midiNote').style.display = m.length ? '' : 'none';
+  $('#midiNote').innerHTML = `Cleaned MIDI without a WAV yet: ${m.map(base).join(', ')}. In Clean MIDI, open the take and press <i>Export WAV</i>; it will appear in the audio list.`;
+}
+const mediaUrl = path => `media?${qs({ file: path })}`;
+
+// ---------------------------------------------------------------- the picture: segments in a row
+function segs() { let t = 0; return E.video.map(s => { const o = { s, start: t, len: s.out - s.in }; t += o.len; return o; }); }
+function dur() { return E ? E.video.reduce((a, s) => a + (s.out - s.in), 0) : 0; }
+function segAt(t) { const L = segs(); return L.find(o => t < o.start + o.len - 1e-6) || L[L.length - 1]; }
+function cuts() { return segs().map(o => o.start).concat([dur()]); }
+
+function updateExpNote() {
+  const one = E.video.length === 1 && VF[E.video[0].src] && E.video[0].in <= 0.02 && E.video[0].out >= VF[E.video[0].src].duration - 0.05;
+  $('#expNote').textContent = one ? 'The picture is one untouched render: it is copied bit for bit (fast, no quality loss).'
+    : 'The picture is cut or combined: it is re-encoded (x264, CRF 16). Audio: AAC 384 kbps, 48 kHz stereo.';
+}
+
+function split() {
+  const o = segAt(T); if (!o) return;
+  const off = T - o.start; if (off < 0.05 || o.len - off < 0.05) return;
+  const a = o.s, b = { ...a, id: uid(), in: +(a.in + off).toFixed(3) };
+  a.out = b.in;
+  E.video.splice(E.video.indexOf(a) + 1, 0, b);
+  sel = b.id; commit(); renderTimeline(); renderProps();
+}
+function insertVideo(path, atEnd) {
+  const f = VF[path]; if (!f) return;
+  const n = { id: uid(), src: path, in: 0, out: +f.duration.toFixed(3), gain_db: 0, mute: false };
+  if (atEnd || !E.video.length) E.video.push(n);
+  else {
+    const o = segAt(T), off = T - o.start;
+    if (off < 0.05) E.video.splice(E.video.indexOf(o.s), 0, n);
+    else if (o.len - off < 0.05) E.video.splice(E.video.indexOf(o.s) + 1, 0, n);
+    else { split(); E.video.splice(E.video.indexOf(segAt(T).s), 0, n); }
+  }
+  sel = n.id; commit(); renderTimeline(); renderProps(); seek(T);
+}
+$('#split').addEventListener('click', split);
+$('#insHere').addEventListener('click', () => insertVideo($('#vfiles').value, false));
+$('#insEnd').addEventListener('click', () => insertVideo($('#vfiles').value, true));
+
+// ---------------------------------------------------------------- audio clips
+const clipLen = c => (c.trim_out ?? AF[c.file]?.duration ?? 0) - (c.trim_in || 0);
+function addClip(file, start) {
+  if (!file) return;
+  const c = { id: uid(), file, start, gain_db: 0, fade_in: 0, fade_out: 0, trim_in: 0, trim_out: null, mute: false };
+  E.clips.push(c); sel = c.id; commit(); renderTimeline(); renderProps(); syncAudio(true);
+}
+$('#addZero').addEventListener('click', () => addClip($('#afiles').value, 0));
+$('#addHere').addEventListener('click', () => addClip($('#afiles').value, +T.toFixed(3)));
+
+// ---------------------------------------------------------------- saving + undo
+let saveT = null, history_ = [], hpos = 0;
+function commit() {
+  const s = JSON.stringify(E);
+  if (s !== history_[hpos]) { history_ = history_.slice(0, hpos + 1); history_.push(s); hpos = history_.length - 1; if (history_.length > 200) { history_.shift(); hpos--; } }
+  save(); updateExpNote();
+}
+function restore(i) { hpos = i; E = JSON.parse(history_[i]); save(); renderTimeline(); renderProps(); updateExpNote(); seek(Math.min(T, dur())); }
+$('#undo').addEventListener('click', () => { if (hpos > 0) restore(hpos - 1); });
+$('#redo').addEventListener('click', () => { if (hpos < history_.length - 1) restore(hpos + 1); });
+function save() {
+  $('#saved').textContent = 'saving…';
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    try { await api(`api/edit?${qs({})}`, E); $('#saved').textContent = 'saved'; }
+    catch (e) { $('#saved').textContent = 'not saved: ' + e.message; }
+  }, 350);
+}
+
+// ---------------------------------------------------------------- timeline
+function setZoom() {
+  const z = +$('#zoom').value;
+  const fit = Math.max(0.2, ($('#scroller').clientWidth - 20) / Math.max(1, dur()));
+  pps = fit * Math.pow(400 / fit, z / 100);
+  $('#zoomv').textContent = pps >= 10 ? `${pps.toFixed(0)} px/s` : `${(1 / pps).toFixed(2)} s/px`;
+  renderTimeline();
+}
+$('#zoom').addEventListener('input', setZoom);
+window.addEventListener('resize', setZoom);
+function renderTimeline() {
+  if (!E) return;
+  const D = dur(), Wd = Math.max(D * pps + 60, $('#scroller').clientWidth);
+  $('#tl').style.width = Wd + 'px';
+  const R = $('#ruler'); R.innerHTML = '';
+  const steps = [0.1, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+  const step = steps.find(s => s * pps >= 70) || 600;
+  for (let t = 0; t <= D; t += step) { const d = document.createElement('div'); d.className = 'tick'; d.style.left = t * pps + 'px'; d.textContent = fmt(t).replace(/\.0$/, ''); R.appendChild(d); }
+  const L = $('#lanes'); L.innerHTML = '';
+  const lane = (label, cls = '') => { const d = document.createElement('div'); d.className = 'lane ' + cls; d.innerHTML = `<span class="label">${label}</span>`; L.appendChild(d); return d; };
+  const vl = lane('picture (and its sound)', 'vlane');
+  segs().forEach((o, k) => {
+    const s = o.s, d = document.createElement('div');
+    d.className = 'clip seg' + (k % 2 ? ' alt' : '') + (s.mute ? ' muted' : '') + (sel === s.id ? ' sel' : ''); d.dataset.id = s.id;
+    d.style.left = o.start * pps + 'px'; d.style.width = Math.max(3, o.len * pps) + 'px';
+    d.innerHTML = `<canvas></canvas><span class="name">${base(s.src)} · ${fmt(s.in)}–${fmt(s.out)}${+s.gain_db ? ` · ${s.gain_db > 0 ? '+' : ''}${(+s.gain_db).toFixed(1)} dB` : ''}</span><div class="edge l"></div><div class="edge r"></div>`;
+    d.addEventListener('mousedown', e => dragSeg(e, s, d));
+    vl.appendChild(d);
+    drawWave(d, s.src, s.in, o.len, '#d8c690');
+  });
+  E.clips.forEach(c => {
+    const ln = lane(base(c.file));
+    const d = document.createElement('div'); d.className = 'clip' + (c.mute ? ' muted' : '') + (sel === c.id ? ' sel' : ''); d.dataset.id = c.id;
+    d.innerHTML = `<canvas></canvas><span class="name">${base(c.file)} · ${c.gain_db > 0 ? '+' : ''}${(+c.gain_db).toFixed(1)} dB</span><div class="edge l"></div><div class="edge r"></div>`;
+    placeClip(d, c);
+    d.addEventListener('mousedown', e => dragClip(e, c, d));
+    ln.appendChild(d);
+    drawWave(d, c.file, c.trim_in || 0, clipLen(c), '#a9c8e3');
+  });
+  movePlayhead();
+}
+function placeClip(d, c) {
+  d.style.left = c.start * pps + 'px'; d.style.width = Math.max(4, clipLen(c) * pps) + 'px';
+  d.querySelectorAll('.fade').forEach(f => f.remove());
+  const add = (side, s) => { if (!s) return; const f = document.createElement('div'); f.className = 'fade';
+    f.style[side] = '0'; f.style.width = Math.min(clipLen(c), s) * pps + 'px';
+    f.style.background = `linear-gradient(to ${side === 'left' ? 'right' : 'left'}, #000a, #0000)`; d.appendChild(f); };
+  add('left', +c.fade_in); add('right', +c.fade_out);
+}
+function markSel() { document.querySelectorAll('.clip').forEach(e => e.classList.toggle('sel', e.dataset.id === sel)); }
+async function drawWave(el, file, from, len, color) {
+  if (!PEAKS[file]) PEAKS[file] = api(`api/peaks?${qs({ file })}`).catch(() => null);
+  const pk = await PEAKS[file]; if (!pk) return;
+  const cv = el.querySelector('canvas'); const w = Math.min(8000, Math.max(1, Math.round(el.clientWidth))), h = 56;
+  cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = color; g.globalAlpha = 0.8;
+  const a = from * pk.per_sec, n = len * pk.per_sec;
+  for (let x = 0; x < w; x++) {
+    const i0 = Math.floor(a + x / w * n), i1 = Math.max(i0 + 1, Math.floor(a + (x + 1) / w * n));
+    let v = 0; for (let i = i0; i < i1 && i < pk.peaks.length; i++) v = Math.max(v, pk.peaks[i]);
+    const hh = Math.max(1, v * h * 0.95); g.fillRect(x, h / 2 - hh / 2, 1, hh);
+  }
+}
+const snapT = (t, shift, extra = []) => { if (shift) return t; for (const p of [0, T, ...cuts(), ...extra]) if (Math.abs(t - p) * pps < 8) return p; return t; };
+
+// a segment: edges trim its in/out (everything after closes up), the body reorders it
+function dragSeg(e, s, d) {
+  e.preventDefault(); e.stopPropagation();
+  sel = s.id; renderProps(); markSel();
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+  const x0 = e.clientX, in0 = s.in, out0 = s.out, full = VF[s.src]?.duration ?? out0;
+  let moved = false, target = null;
+  const mv = ev => {
+    const dt = (ev.clientX - x0) / pps;
+    if (Math.abs(ev.clientX - x0) > 3) moved = true;
+    if (!moved) return;
+    if (mode === 'l') { s.in = +Math.min(s.out - 0.05, Math.max(0, in0 + dt)).toFixed(3); renderTimeline(); }
+    else if (mode === 'r') { s.out = +Math.max(s.in + 0.05, Math.min(full, out0 + dt)).toFixed(3); renderTimeline(); }
+    else {
+      d.classList.add('ghost');
+      const r = $('#tl').getBoundingClientRect(), t = (ev.clientX - r.left) / pps;
+      const L = segs(); target = L.findIndex(o => t < o.start + o.len / 2); if (target < 0) target = L.length;
+      const mark = $('#dropmark'); mark.style.display = 'block';
+      mark.style.left = ((target < L.length ? L[target].start : dur()) * pps - 1) + 'px';
+    }
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+    $('#dropmark').style.display = 'none';
+    if (!moved) return;
+    if (mode === 'move' && target !== null) {
+      const i = E.video.indexOf(s); E.video.splice(i, 1);
+      E.video.splice(target > i ? target - 1 : target, 0, s);
+    }
+    commit(); renderTimeline(); renderProps(); seek(Math.min(T, dur()));
+  };
+  window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+}
+function dragClip(e, c, d) {
+  e.preventDefault(); e.stopPropagation();
+  sel = c.id; renderProps(); markSel();
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+  const x0 = e.clientX, s0 = c.start, ti0 = c.trim_in || 0, to0 = c.trim_out ?? AF[c.file]?.duration ?? 0, full = AF[c.file]?.duration ?? to0;
+  const mv = ev => {
+    const dt = (ev.clientX - x0) / pps;
+    if (mode === 'move') c.start = +snapT(s0 + dt, ev.shiftKey).toFixed(3);
+    else if (mode === 'l') { const ti = Math.min(to0 - 0.05, Math.max(0, ti0 + dt)); c.trim_in = +ti.toFixed(3); c.start = +(s0 + (ti - ti0)).toFixed(3); }
+    else { c.trim_out = +Math.max(ti0 + 0.05, Math.min(full, to0 + dt)).toFixed(3); }
+    placeClip(d, c); renderProps(true);
+  };
+  const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up);
+    renderTimeline(); commit(); syncAudio(true); };
+  window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+}
+$('#ruler').addEventListener('mousedown', e => {
+  const r = $('#ruler').getBoundingClientRect();
+  const go = ev => seek(Math.max(0, Math.min(dur(), (ev.clientX - r.left) / pps)));
+  go(e);
+  const up = () => { window.removeEventListener('mousemove', go); window.removeEventListener('mouseup', up); };
+  window.addEventListener('mousemove', go); window.addEventListener('mouseup', up);
+});
+$('#lanes').addEventListener('mousedown', e => { if (e.target.closest('.clip')) return; sel = null; renderProps(); markSel(); });
+
+// ---------------------------------------------------------------- properties
+function num(id, val, step, label, unit = '') { return `<div class="row"><b>${label}</b><input type="number" id="${id}" step="${step}" value="${val}"> ${unit}</div>`; }
+function level(id, v) { return `<div class="row"><b>Level</b><input type="range" id="${id}" min="-30" max="12" step="0.5" value="${v}"><span id="${id}v">${(+v > 0 ? '+' : '') + (+v).toFixed(1)} dB</span></div>`; }
+function renderProps(soft) {
+  const B = $('#pbody');
+  const s = E && E.video.find(x => x.id === sel), c = E && E.clips.find(x => x.id === sel);
+  if (!s && !c) {
+    sel = null; $('#ptitle').textContent = 'Nothing selected';
+    B.innerHTML = '<div class="note">Click a picture segment or an audio clip on the timeline to edit it. Split the picture at the playhead with <kbd>S</kbd>.</div>';
+    return;
+  }
+  if (s) {
+    const full = VF[s.src]?.duration ?? s.out, i = E.video.indexOf(s);
+    $('#ptitle').textContent = `Picture · ${base(s.src)}`;
+    if (soft) return;
+    B.innerHTML = num('si', s.in, 0.01, 'In', `s <span class="note">of ${fmt(full)}</span>`) + num('so', s.out, 0.01, 'Out', 's') +
+      `<div class="row"><b>Length</b><span>${fmt(s.out - s.in)}</span></div>` + level('sg', s.gain_db) +
+      `<div class="row"><b>Sound</b><label><input type="checkbox" id="sm" ${s.mute ? 'checked' : ''}> mute this segment's own sound</label></div>
+       <div class="row"><b>Order</b><button id="sl" ${i ? '' : 'disabled'}>◀ earlier</button><button id="sr" ${i < E.video.length - 1 ? '' : 'disabled'}>later ▶</button><span class="grow"></span><button id="sdel">Remove</button></div>
+       <div class="row note">Source: ${s.src}</div>`;
+    const ch = (fn) => e => { fn(e.target); commit(); renderTimeline(); renderProps(); seek(Math.min(T, dur())); };
+    $('#si').addEventListener('change', ch(t => s.in = Math.max(0, Math.min(s.out - 0.05, +t.value))));
+    $('#so').addEventListener('change', ch(t => s.out = Math.min(full, Math.max(s.in + 0.05, +t.value))));
+    $('#sg').addEventListener('input', e => { s.gain_db = +e.target.value; $('#sgv').textContent = `${s.gain_db > 0 ? '+' : ''}${s.gain_db.toFixed(1)} dB`; applySegGain(); });
+    $('#sg').addEventListener('change', () => { commit(); renderTimeline(); });
+    $('#sm').addEventListener('change', ch(t => s.mute = t.checked));
+    $('#sl').addEventListener('click', () => { E.video.splice(i, 1); E.video.splice(i - 1, 0, s); commit(); renderTimeline(); renderProps(); });
+    $('#sr').addEventListener('click', () => { E.video.splice(i, 1); E.video.splice(i + 1, 0, s); commit(); renderTimeline(); renderProps(); });
+    $('#sdel').addEventListener('click', removeSel);
+    return;
+  }
+  $('#ptitle').textContent = `Audio · ${base(c.file)}`;
+  if (soft && $('#cs')) { $('#cs').value = c.start; $('#cti').value = c.trim_in || 0; $('#cto').value = (c.trim_out ?? AF[c.file]?.duration ?? 0).toFixed(3); $('#clen').textContent = fmt(clipLen(c)); return; }
+  B.innerHTML = num('cs', c.start, 0.01, 'Start', 's') + level('cg', c.gain_db) +
+    num('cfi', c.fade_in, 0.1, 'Fade in', 's') + num('cfo', c.fade_out, 0.1, 'Fade out', 's') +
+    num('cti', c.trim_in || 0, 0.01, 'Trim in', 's') + num('cto', (c.trim_out ?? AF[c.file]?.duration ?? 0).toFixed(3), 0.01, 'Trim out', 's') +
+    `<div class="row"><b>Length</b><span id="clen">${fmt(clipLen(c))}</span> <span class="muted">of ${fmt(AF[c.file]?.duration)}</span></div>
+     <div class="row"><b>Mute</b><input type="checkbox" id="cm" ${c.mute ? 'checked' : ''}><span class="grow"></span><button id="cdel">Remove clip</button></div>
+     <div class="row note">${c.file}</div>`;
+  const upd = fn => e => { fn(e.target); commit(); renderTimeline(); syncAudio(true); };
+  $('#cs').addEventListener('change', upd(t => c.start = +t.value));
+  $('#cg').addEventListener('input', e => { c.gain_db = +e.target.value; $('#cgv').textContent = `${c.gain_db > 0 ? '+' : ''}${c.gain_db.toFixed(1)} dB`; syncAudio(false); });
+  $('#cg').addEventListener('change', upd(() => {}));
+  $('#cfi').addEventListener('change', upd(t => c.fade_in = Math.max(0, +t.value)));
+  $('#cfo').addEventListener('change', upd(t => c.fade_out = Math.max(0, +t.value)));
+  $('#cti').addEventListener('change', upd(t => c.trim_in = Math.max(0, +t.value)));
+  $('#cto').addEventListener('change', upd(t => c.trim_out = +t.value));
+  $('#cm').addEventListener('change', upd(t => c.mute = t.checked));
+  $('#cdel').addEventListener('click', removeSel);
+}
+function removeSel() {
+  if (!sel) return;
+  if (E.video.some(x => x.id === sel)) E.video = E.video.filter(x => x.id !== sel);
+  else { E.clips = E.clips.filter(x => x.id !== sel); stopClip(sel); }
+  sel = null; commit(); renderTimeline(); renderProps(); seek(Math.min(T, dur()));
+}
+
+// ---------------------------------------------------------------- playback
+// One <video> plays the segments in turn (switching file and seeking at each
+// cut); the timeline position T follows it. Audio clips are <audio> elements
+// kept in step with T. Levels and fades go through Web Audio.
+let ctx = null, vGain = null, cur = null;        // cur: the segment the video element is showing
+const players = {};
+const dbg = d => Math.pow(10, d / 20);
+function ensureCtx() {
+  if (ctx) return;
+  ctx = new AudioContext();
+  vGain = ctx.createGain(); ctx.createMediaElementSource(V).connect(vGain).connect(ctx.destination);
+  applySegGain();
+}
+function applySegGain() { if (vGain && cur) vGain.gain.value = cur.s.mute ? 0 : dbg(+cur.s.gain_db); }
+function showSeg(o, off, andPlay) {
+  cur = o; applySegGain();
+  const want = o.s.in + off, url = mediaUrl(o.s.src);
+  const go = () => { V.currentTime = want; if (andPlay) V.play().catch(() => {}); };
+  if (!V.src.endsWith(url)) { V.src = url; V.addEventListener('loadedmetadata', go, { once: true }); }
+  else { if (Math.abs(V.currentTime - want) > 0.04) V.currentTime = want; if (andPlay && V.paused) V.play().catch(() => {}); }
+}
+function seek(t) {
+  T = Math.max(0, Math.min(t, dur()));
+  const o = segAt(T); if (o) showSeg(o, T - o.start, playing);
+  syncAudio(true); movePlayhead();
+}
+function togglePlay() {
+  ensureCtx(); if (ctx.state === 'suspended') ctx.resume();
+  if (playing) { playing = false; V.pause(); }
+  else { if (T >= dur() - 0.05) T = 0; playing = true; seek(T); }
+  $('#play').textContent = playing ? '❚❚ Pause' : '▶ Play';
+  syncAudio(true);
+}
+$('#play').addEventListener('click', togglePlay);
+function tick() {
+  if (playing && cur && !V.seeking && V.readyState >= 2) {
+    T = cur.start + (V.currentTime - cur.s.in);
+    if (V.currentTime >= cur.s.out - 0.02 || V.ended) {
+      const L = segs(), k = L.findIndex(o => o.s.id === cur.s.id);
+      const nx = L[k + 1];
+      if (!nx) { playing = false; V.pause(); T = dur(); $('#play').textContent = '▶ Play'; }
+      else if (nx.s.src === cur.s.src && Math.abs(nx.s.in - cur.s.out) < 0.03) { cur = nx; applySegGain(); }   // contiguous: keep going
+      else showSeg(nx, 0, true);
+    }
+  }
+  syncAudio(false); movePlayhead();
+  requestAnimationFrame(tick);
+}
+function playerFor(c) {
+  let p = players[c.id];
+  if (p && p.file !== c.file) { stopClip(c.id); p = null; }
+  if (!p) {
+    const au = new Audio(mediaUrl(c.file)); au.preload = 'auto';
+    const g = ctx.createGain(); ctx.createMediaElementSource(au).connect(g).connect(ctx.destination);
+    p = players[c.id] = { au, g, file: c.file };
+  }
+  return p;
+}
+function stopClip(id) { const p = players[id]; if (p) { p.au.pause(); delete players[id]; } }
+function syncAudio(force) {
+  if (!ctx || !E) return;
+  for (const c of E.clips) {
+    const len = clipLen(c), rel = T - c.start, active = playing && !c.mute && rel >= 0 && rel < len;
+    const p = active || players[c.id] ? playerFor(c) : null;
+    if (!p) continue;
+    if (!active) { if (!p.au.paused) p.au.pause(); continue; }
+    const want = (c.trim_in || 0) + rel;
+    if (force || p.au.paused || Math.abs(p.au.currentTime - want) > 0.08) p.au.currentTime = want;
+    if (p.au.paused) p.au.play().catch(() => {});
+    let f = 1;
+    if (+c.fade_in > 0 && rel < c.fade_in) f = rel / c.fade_in;
+    if (+c.fade_out > 0 && len - rel < c.fade_out) f = Math.min(f, (len - rel) / c.fade_out);
+    p.g.gain.value = dbg(+c.gain_db) * Math.max(0, f);
+  }
+}
+function movePlayhead() {
+  $('#playhead').style.left = T * pps + 'px';
+  $('#clock').textContent = `${fmt(T)} / ${fmt(dur())}`;
+  if (playing) { const s = $('#scroller'), x = T * pps; if (x > s.scrollLeft + s.clientWidth - 60 || x < s.scrollLeft) s.scrollLeft = x - 60; }
+}
+requestAnimationFrame(tick);
+
+// ---------------------------------------------------------------- upload
+async function upload(files) {
+  for (const f of files) {
+    $('#saved').textContent = `uploading ${f.name}…`;
+    try { await api(`api/upload?${qs({ name: f.name })}`, f, true); }
+    catch (e) { alert(`${f.name}: ${e.message}`); }
+  }
+  const p = await api(`api/project?${qs({})}`); setFiles(p.files); $('#saved').textContent = 'uploaded';
+}
+$('#upload').addEventListener('change', e => upload(e.target.files));
+let dragN = 0;
+window.addEventListener('dragenter', e => { if (e.dataTransfer.types.includes('Files')) { dragN++; $('#drop').style.display = 'flex'; } });
+window.addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('#drop').style.display = 'none'; } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').style.display = 'none'; upload(e.dataTransfer.files); });
+
+// ---------------------------------------------------------------- export
+$('#ln').addEventListener('change', e => { E.loudnorm.enabled = e.target.checked; commit(); });
+$('#lnT').addEventListener('change', e => { E.loudnorm.target = +e.target.value; commit(); });
+$('#export').addEventListener('click', async () => {
+  clearTimeout(saveT); await api(`api/edit?${qs({})}`, E);
+  const r = await api(`api/export?${qs({})}`, {});
+  if (!r.started) alert('An export is already running.');
+  pollExport();
+});
+async function pollExport() {
+  const j = await api(`api/export?${qs({})}`);
+  const bar = $('#progress');
+  if (j.running) {
+    bar.style.display = 'block'; bar.firstElementChild.style.width = ((j.progress || 0) * 100).toFixed(1) + '%';
+    $('#expMsg').textContent = j.stage.startsWith('writing') ? `${j.stage} ${((j.progress || 0) * 100).toFixed(0)}%` : j.stage + '…';
+    $('#export').disabled = true; setTimeout(pollExport, 800); return;
+  }
+  bar.style.display = 'none'; $('#export').disabled = false;
+  if (j.error) { $('#expMsg').textContent = 'export failed'; alert(j.error); }
+  else if (j.result) {
+    const r = j.result;
+    $('#expMsg').innerHTML = `done: ${r.size_mb} MB · ${r.lufs} LUFS · peak ${r.true_peak} dBTP${r.copied ? ' · picture copied' : ' · re-encoded'}`;
+    const p = await api(`api/project?${qs({})}`); renderExports(p.exports);
+  }
+}
+function renderExports(list) {
+  $('#exports').innerHTML = (list || []).map(x => `<tr><td><a href="${mediaUrl(x.file)}" download>${base(x.file)}</a></td><td class="muted">${x.size_mb} MB</td><td class="muted">${new Date(x.mtime * 1000).toLocaleString()}</td></tr>`).join('');
+}
+
+// ---------------------------------------------------------------- keys
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea')) return;
+  const k = e.key;
+  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) { if (hpos < history_.length - 1) restore(hpos + 1); } else if (hpos > 0) restore(hpos - 1); return; }
+  if (k === ' ') { e.preventDefault(); togglePlay(); }
+  else if (k === 's' || k === 'S') { e.preventDefault(); split(); }
+  else if (k === 'Home') { e.preventDefault(); seek(0); }
+  else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); removeSel(); }
+  else if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    e.preventDefault();
+    const d = (k === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.1 : 0.01);
+    const c = E.clips.find(x => x.id === sel);
+    if (c) { c.start = +(c.start + d).toFixed(3); const el = document.querySelector(`.clip[data-id="${c.id}"]`); if (el) placeClip(el, c); renderProps(true); commit(); syncAudio(true); }
+    else seek(T + (e.shiftKey ? d * 10 : d * 10));   // no clip selected: step the playhead (0.1 s, Shift 1 s)
+  }
+});
+load().then(updateExpNote).catch(e => { $('#pname').textContent = e.message; });
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv-*/
+
+# The old hex repo's history, kept aside
+.hex-git-backup/
+
+# Per-project media and output: big, personal, or re-creatable.
+# Code, scripts, notes, data and timelines (SCRIPT.md, src/, data/, edit.json, timings.json) are versioned.
+projects/*/build/
+projects/*/voice/
+projects/*/sources/
+projects/*/audio/
+projects/*/midi/
+projects/*/reference/*
+!projects/*/reference/README.md
+projects/*/styletest/build/
+
+# MIDI cleaner test take (personal)
+vidkit/midiclean/fixtures/
+
+# Editors / OS
+.DS_Store
+*.swp
